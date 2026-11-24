@@ -113,6 +113,14 @@ static void osd_refresh_full(void)
 
     osd_draw_overlay();
     osd_dp_draw(&s_dp);
+
+    /*
+     * Betaflight behaviour: the whole frame is pushed into the transmit buffer
+     * in one go (serialWriteBufNoFlush + flush). Sending it as one burst keeps
+     * the CLEAR..DRAW byte stream continuous, which avoids the stutter-flicker
+     * of small periodic drains.
+     */
+    osd_dp_flush(&s_dp, 1024u);
 }
 
 /*
@@ -280,12 +288,6 @@ static void osd_thread_entry(void* parameter)
 
         if (!s_cfg.legacy) {
             osd_rx_poll();
-
-            /* Drain the transmit queue in small chunks: never blocks for long. */
-            osd_dp_flush(&s_dp, 48u);
-
-            /* Safety drain: never leave bytes stuck in the queue. */
-            osd_dp_flush(&s_dp, 32u);
         }
 
         sys_msleep(OSD_MSP_THREAD_TICK);
