@@ -25,6 +25,7 @@
 #include "module/config/ethernet_config.h"
 #include "module/config/gnss_config.h"
 #include "module/config/mavproxy_config.h"
+#include "module/config/osd_config.h" //tjpx
 #include "module/config/pilot_cmd_config.h"
 #include "module/task_manager/task_manager.h"
 
@@ -215,6 +216,8 @@ RT_WEAK fmt_err_t bsp_parse_toml_sysconfig(toml_table_t* root_tab)
                     err = actuator_toml_config(sub_tab);
                 } else if (MATCH(key, "gnss")) {
                     err = gnss_toml_config(sub_tab);
+                } else if (MATCH(key, "osd")) { //tjpx
+                    err = osd_toml_config(sub_tab); //tjpx
                 } else {
                     printf("unknown table: %s\n", key);
                 }

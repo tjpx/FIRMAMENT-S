@@ -122,3 +122,16 @@ target = "SIEON S1"
     name = "serial3"
     auto-config = true
     baudrate = 0        # 0 means auto detect baudrate
+
+# OSD (DJI O4 canvas mode / MSP DisplayPort)  #tjpx
+[osd]                                          #tjpx
+    enable = true                              #tjpx
+    device = "serial3"                         #tjpx
+    baudrate = 115200                          #tjpx
+    refresh-hz = 12                            #tjpx
+    rows = 20                                  #tjpx
+    cols = 53                                  #tjpx
+    heartbeat-ms = 500                         #tjpx
+    hud = true                                 #tjpx
+    legacy = false                             #tjpx
+    clear-interval-s = 0                       #tjpx
