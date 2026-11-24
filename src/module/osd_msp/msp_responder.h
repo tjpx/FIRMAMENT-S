@@ -29,6 +29,7 @@ extern "C" {
 #define MSP_CMD_FC_VARIANT    2
 #define MSP_CMD_FC_VERSION    3
 #define MSP_CMD_STATUS        101
+#define MSP_CMD_OSD_CONFIG   84
 #define MSP_CMD_SET_OSD_CANVAS 188
 #define MSP_CMD_OSD_CANVAS    189
 

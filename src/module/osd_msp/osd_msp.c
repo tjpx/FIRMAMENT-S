@@ -371,7 +371,15 @@ fmt_err_t osd_msp_init(const osd_config_t* config)
     }
 
     s_dp.timeout = s_dp_timeout;
-    msp_resp_init(&s_resp, &s_dp);
+msp_resp_init(&s_resp, &s_dp);
+
+    /*
+     * Betaflight start-up sequence on the wire: displayInit() sends
+     * CLEAR_SCREEN and displayPortMspInit() sends DRAW_SCREEN (redraw) before
+     * the first OSD frame.
+     */
+    osd_dp_clear(&s_dp);
+    osd_dp_draw(&s_dp);
 
 
     s_thread = rt_thread_create("osd", osd_thread_entry, RT_NULL,

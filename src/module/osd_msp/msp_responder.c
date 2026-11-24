@@ -116,6 +116,66 @@ static void resp_handle(msp_resp_t* r)
         resp_reply(r, r->cmd, buf, 2);
         break;
 
+    case MSP_CMD_OSD_CONFIG: {
+        /*
+         * Reply in the API 1.46 "legacy" layout Betaflight uses for HD VTX
+         * ports (msp.c, case MSP_OSD_CONFIG): flags, video system, alarms,
+         * item count and positions, stats/timers/warnings, profiles.
+         * OSD_STAT_COUNT = 31, OSD_TIMER_COUNT = 2, OSD_WARNING_COUNT = 20.
+         */
+        static const uint8_t header[] = {
+            0x61,       /* FEATURE | MSP_DEVICE | DEVICE_DETECTED */
+            3,          /* VIDEO_SYSTEM_HD */
+            0,          /* units: metric */
+            0,          /* rssi_alarm */
+            0, 0,       /* cap_alarm */
+            0,          /* old timer alarm */
+            80,         /* OSD_ITEM_COUNT_API_1_46 */
+            0, 0,       /* alt_alarm */
+        };
+        uint8_t payload[260];
+        int pos = 0;
+        int i;
+
+        memcpy(&payload[pos], header, sizeof(header));
+        pos += sizeof(header);
+
+        for (i = 0; i < 80; i++) {
+            payload[pos++] = 0; /* item position: hidden */
+            payload[pos++] = 0;
+        }
+
+        payload[pos++] = 31; /* OSD_STAT_COUNT */
+        for (i = 0; i < 31; i++) {
+            payload[pos++] = 0;
+        }
+
+        payload[pos++] = 2; /* OSD_TIMER_COUNT */
+        for (i = 0; i < 2; i++) {
+            payload[pos++] = 0;
+            payload[pos++] = 0;
+        }
+
+        payload[pos++] = 0; /* enabledWarnings low */
+        payload[pos++] = 0;
+        payload[pos++] = 20; /* OSD_WARNING_COUNT */
+        payload[pos++] = 0;
+        payload[pos++] = 0;
+        payload[pos++] = 0;
+        payload[pos++] = 0;
+
+        payload[pos++] = 1; /* profiles */
+        payload[pos++] = 1;
+        payload[pos++] = 0; /* overlay radio mode */
+        payload[pos++] = 0; /* camera frame width */
+        payload[pos++] = 0; /* camera frame height */
+        payload[pos++] = 0; /* link quality alarm */
+        payload[pos++] = 0;
+
+        resp_reply(r, r->cmd, payload, (uint8_t)pos);
+        break;
+    }
+
     default:
         /* Unknown request: keep quiet, just count it (see osd stat). */
         break;
