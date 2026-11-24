@@ -38,6 +38,7 @@ typedef struct {
     uint8_t clear_interval_s;
     bool legacy;
     bool dma_tx;
+    bool clear_each_frame;
     bool test_pattern;
     bool debug;
 } osd_config_t;

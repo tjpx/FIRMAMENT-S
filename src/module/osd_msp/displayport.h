@@ -71,6 +71,7 @@ typedef struct {
     uint32_t tx_frames;
     uint32_t tx_bytes;
     uint32_t tx_errors;
+    uint32_t tx_dropped;
 } osd_dp_t;
 
 /**
@@ -84,6 +85,19 @@ typedef struct {
 fmt_err_t osd_dp_init(osd_dp_t* dp, rt_device_t dev, uint8_t rows, uint8_t cols);
 
 /**
+ * @brief Free bytes in the transmit queue.
+ */
+uint32_t osd_dp_tx_free(void);
+
+/**
+ * @brief Push at most @p budget queued bytes to the UART.
+ *
+ * Called regularly from the OSD thread; writes are small so the caller is never
+ * blocked for long. Mirrors Betaflight's buffered MSP transmit.
+ */
+void osd_dp_flush(osd_dp_t* dp, uint32_t budget);
+
+/**
  * @brief Send one MSP_DISPLAYPORT frame.
  *
  * @param dp     Channel handle.
@@ -92,12 +106,6 @@ fmt_err_t osd_dp_init(osd_dp_t* dp, rt_device_t dev, uint8_t rows, uint8_t cols)
  * @param len    Payload length.
  */
 fmt_err_t osd_dp_send(osd_dp_t* dp, uint8_t subcmd, const uint8_t* data, uint8_t len);
-
-/*
- * Send one raw MSP v1 frame with an arbitrary command id (used to answer VTX
- * requests such as MSP_SET_OSD_CANVAS / MSP_STATUS).
- */
-fmt_err_t osd_dp_send_raw(osd_dp_t* dp, uint8_t cmd, const uint8_t* data, uint8_t len);
 
 /* Convenience wrappers for the sub commands without payload. */
 fmt_err_t osd_dp_heartbeat(osd_dp_t* dp);

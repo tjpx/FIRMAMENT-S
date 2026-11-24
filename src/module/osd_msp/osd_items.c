@@ -473,12 +473,6 @@ uint8_t osd_items_count(void)
     return (uint8_t)OSD_ITEM_COUNT;
 }
 
-bool osd_items_get_armed(void)
-{
-    /* TODO: report the real armed state once it is exported through mcn. */
-    return false;
-}
-
 bool osd_items_get_attitude(float* roll_deg, float* pitch_deg, float* yaw_deg)
 {
     float yaw;

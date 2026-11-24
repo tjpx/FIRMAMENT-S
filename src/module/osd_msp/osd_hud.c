@@ -23,12 +23,10 @@
  * ASCII only. DJI does not map the Betaflight AH bar glyphs (0x80..0x88) to
  * bars, they come out as digits and punctuation.
  *
- * The horizon is drawn as a fixed band that is rewritten completely on every
- * update: '.' where there is no line, '-' on the line. Filling the band means
- * we never depend on a space erasing an old glyph.
+ * The whole frame is cleared before it is drawn (Betaflight does the same), so
+ * the horizon can be a simple dashed line, no erase bookkeeping is needed.
  */
 #define AH_LINE_CHAR    '-'
-#define AH_FILL_CHAR    '.'
 #define AH_CENTER_CHAR  '+'
 
 #define AH_UNITS_PER_ROW         9
@@ -38,16 +36,17 @@
 #define COMPASS_STEPS            32
 #define COMPASS_STEP_DEG         (360.0f / COMPASS_STEPS)
 
-#define HORIZON_PERIOD_MS        300u /* 3.3 Hz */
-#define COMPASS_PERIOD_MS        500u /* 2 Hz */
-
-static uint8_t s_compass_prev[OSD_HUD_COMPASS_LEN + 1];
-static uint32_t s_horizon_ms;
-static uint32_t s_compass_ms;
+static bool s_erase_old;
+static int16_t s_prev_row[OSD_HUD_COLS];
+static bool s_prev_valid[OSD_HUD_COLS];
 
 void osd_hud_set_erase(bool enable)
 {
-    (void)enable;
+    s_erase_old = enable;
+
+    if (!enable) {
+        memset(s_prev_valid, 0, sizeof(s_prev_valid));
+    }
 }
 
 static char compass_glyph(int index)
@@ -72,68 +71,52 @@ static char compass_glyph(int index)
 
 void osd_hud_reset(void)
 {
-    memset(s_compass_prev, 0, sizeof(s_compass_prev));
-    s_horizon_ms = 0;
-    s_compass_ms = 0;
 }
 
-static bool hud_draw_horizon(osd_dp_t* dp, float roll_deg, float pitch_deg, bool force)
+static void hud_put_char(osd_dp_t* dp, int row, int col, char ch)
+{
+    osd_dp_write_string(dp, (uint8_t)row, (uint8_t)col, 0, &ch);
+}
+
+static bool hud_draw_horizon(osd_dp_t* dp, float roll_deg, float pitch_deg)
 {
     const float slope = tanf(roll_deg * 0.017453293f);
-    const int first_row = OSD_HUD_CENTER_ROW - 2;
-    const int last_row = OSD_HUD_CENTER_ROW + 2;
     const int first_col = OSD_HUD_CENTER_COL - (OSD_HUD_COLS / 2);
-    int line_row[OSD_HUD_COLS];
-    bool wrote = false;
     int i;
-    int row;
-
-    (void)force;
 
     for (i = 0; i < OSD_HUD_COLS; i++) {
         int dx = i - (OSD_HUD_COLS / 2);
         int units = AH_CENTER_UNITS
                     - (int)lroundf(slope * (float)dx * (float)AH_UNITS_PER_ROW)
                     + (int)lroundf(pitch_deg * (float)AH_UNITS_PER_ROW / OSD_HUD_PITCH_DEG_PER_ROW);
+        int row = units / AH_UNITS_PER_ROW;
 
-        line_row[i] = units / AH_UNITS_PER_ROW;
-
-        if (line_row[i] < first_row) {
-            line_row[i] = first_row;
-        } else if (line_row[i] > last_row) {
-            line_row[i] = last_row;
+        if (row < 0) {
+            row = 0;
+        } else if (row >= (int)dp->rows) {
+            row = (int)dp->rows - 1;
         }
+
+        if (s_erase_old && s_prev_valid[i] && s_prev_row[i] != row) {
+            hud_put_char(dp, s_prev_row[i], first_col + i, ' ');
+        }
+
+        hud_put_char(dp, row, first_col + i, AH_LINE_CHAR);
+        s_prev_row[i] = (int16_t)row;
+        s_prev_valid[i] = true;
     }
 
-    for (row = first_row; row <= last_row; row++) {
-        char text[OSD_HUD_COLS + 1];
-
-        for (i = 0; i < OSD_HUD_COLS; i++) {
-            text[i] = (line_row[i] == row) ? AH_LINE_CHAR : AH_FILL_CHAR;
-        }
-        text[OSD_HUD_COLS] = '\0';
-
-        if (osd_dp_write_string(dp, (uint8_t)row, (uint8_t)first_col, 0, text) == FMT_EOK) {
-            wrote = true;
-        }
+    /* Fixed aircraft reference at the visual centre. */
+    if (OSD_HUD_CENTER_ROW < dp->rows) {
+        hud_put_char(dp, OSD_HUD_CENTER_ROW, OSD_HUD_CENTER_COL - 1, AH_LINE_CHAR);
+        hud_put_char(dp, OSD_HUD_CENTER_ROW, OSD_HUD_CENTER_COL, AH_CENTER_CHAR);
+        hud_put_char(dp, OSD_HUD_CENTER_ROW, OSD_HUD_CENTER_COL + 1, AH_LINE_CHAR);
     }
 
-    /* Fixed aircraft reference on top of the band. */
-    {
-        char left = AH_LINE_CHAR;
-        char center = AH_CENTER_CHAR;
-        char right = AH_LINE_CHAR;
-
-        osd_dp_write_string(dp, OSD_HUD_CENTER_ROW, OSD_HUD_CENTER_COL - 1, 0, &left);
-        osd_dp_write_string(dp, OSD_HUD_CENTER_ROW, OSD_HUD_CENTER_COL, 0, &center);
-        osd_dp_write_string(dp, OSD_HUD_CENTER_ROW, OSD_HUD_CENTER_COL + 1, 0, &right);
-        wrote = true;
-    }
-
-    return wrote;
+    return true;
 }
 
-static bool hud_draw_compass(osd_dp_t* dp, float yaw_deg, bool force)
+static bool hud_draw_compass(osd_dp_t* dp, float yaw_deg)
 {
     char tape[OSD_HUD_COMPASS_LEN + 1];
     int heading_index = (int)lroundf(yaw_deg / COMPASS_STEP_DEG);
@@ -148,12 +131,6 @@ static bool hud_draw_compass(osd_dp_t* dp, float yaw_deg, bool force)
     }
     tape[OSD_HUD_COMPASS_LEN] = '\0';
 
-    if (!force && strncmp(tape, (const char*)s_compass_prev, OSD_HUD_COMPASS_LEN) == 0) {
-        return false;
-    }
-
-    memcpy(s_compass_prev, tape, sizeof(tape));
-
     return osd_dp_write_string(dp, OSD_HUD_COMPASS_ROW, OSD_HUD_COMPASS_COL, 0, tape)
            == FMT_EOK;
 }
@@ -161,22 +138,16 @@ static bool hud_draw_compass(osd_dp_t* dp, float yaw_deg, bool force)
 bool osd_hud_update(osd_dp_t* dp, float roll_deg, float pitch_deg, float yaw_deg,
                     bool force)
 {
-    uint32_t now = systime_now_ms();
     bool wrote = false;
+
+    (void)force;
 
     if (dp == RT_NULL) {
         return false;
     }
 
-    if (force || (now - s_horizon_ms) >= HORIZON_PERIOD_MS) {
-        s_horizon_ms = now;
-        wrote |= hud_draw_horizon(dp, roll_deg, pitch_deg, force);
-    }
-
-    if (force || (now - s_compass_ms) >= COMPASS_PERIOD_MS) {
-        s_compass_ms = now;
-        wrote |= hud_draw_compass(dp, yaw_deg, force);
-    }
+    wrote |= hud_draw_horizon(dp, roll_deg, pitch_deg);
+    wrote |= hud_draw_compass(dp, yaw_deg);
 
     return wrote;
 }
