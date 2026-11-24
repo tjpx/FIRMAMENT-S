@@ -75,34 +75,50 @@ uint32_t osd_dp_tx_free(void)
 void osd_dp_flush(osd_dp_t* dp, uint32_t budget)
 {
     uint32_t chunk;
+    uint32_t contig;
     rt_size_t written;
 
     if (dp == RT_NULL || dp->dev == RT_NULL || budget == 0u || s_ring_count == 0u) {
         return;
     }
 
-    if (budget > s_ring_count) {
-        budget = s_ring_count;
-    }
+    /*
+     * Drain the queue in bounded chunks. With DMA TX each chunk is one transfer
+     * and must finish well inside dp->timeout (50 ticks): 512 bytes take
+     * ~44.5 ms at 115200. A larger single transfer could outlive the wait, and
+     * the next _dma_transmit() would then kill it mid-flight and truncate the
+     * frame, which showed up as dropped frames followed by bursts.
+     */
+    while (s_ring_count > 0u && budget > 0u) {
+        if (budget > s_ring_count) {
+            budget = s_ring_count;
+        }
 
-    chunk = budget;
+        chunk = budget;
+        contig = DP_TX_RING_SIZE - s_ring_tail;
 
-    if ((uint32_t)s_ring_tail + chunk > DP_TX_RING_SIZE) {
-        chunk = DP_TX_RING_SIZE - s_ring_tail;
-    }
+        if (chunk > contig) {
+            chunk = contig;
+        }
 
-    written = rt_device_write(dp->dev, 0, &s_ring[s_ring_tail], chunk);
+        if (chunk > 512u) {
+            chunk = 512u;
+        }
 
-    if (written == 0) {
-        dp->tx_errors++;
-        return;
-    }
+        written = rt_device_write(dp->dev, dp->timeout, &s_ring[s_ring_tail], chunk);
 
-    s_ring_tail = (uint16_t)((s_ring_tail + written) % DP_TX_RING_SIZE);
-    s_ring_count = (uint16_t)(s_ring_count - written);
+        if (written == 0) {
+            dp->tx_errors++;
+            return;
+        }
 
-    if (written < chunk) {
-        dp->tx_errors++;
+        s_ring_tail = (uint16_t)((s_ring_tail + written) % DP_TX_RING_SIZE);
+        s_ring_count = (uint16_t)(s_ring_count - written);
+        budget -= written;
+
+        if (written < chunk) {
+            dp->tx_errors++;
+        }
     }
 }
 
