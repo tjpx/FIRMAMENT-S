@@ -926,6 +926,32 @@ static fmt_err_t handle_mavlink_message(mavlink_message_t* msg, mavlink_system_t
         }
         break;
 
+    case MAVLINK_MSG_ID_ODOMETRY: {
+         mavlink_odometry_t odometry;
+         External_Pos_Bus ext_pos_report = { 0 };
+         Euler e;
+
+         uint8_t use_pos, use_alt, use_att, use_psi;
+         use_pos = PARAM_GET_UINT8(INS, EXTPOS_USE_POS);
+         use_alt = PARAM_GET_UINT8(INS, EXTPOS_USE_ALT);
+         use_att = PARAM_GET_UINT8(INS, EXTPOS_USE_ATT);
+         use_psi = PARAM_GET_UINT8(INS, EXTPOS_USE_PSI);
+
+         mavlink_msg_odometry_decode(msg, &odometry);
+         quaternion_toEuler((quaternion*)&odometry.q, &e);
+
+         ext_pos_report.timestamp = systime_now_ms();
+         ext_pos_report.field_valid = use_pos | (use_alt << 1) | (use_att << 2) | (use_psi << 3);
+         ext_pos_report.x = odometry.x;
+         ext_pos_report.y = odometry.y;
+         ext_pos_report.z = odometry.z;
+         ext_pos_report.phi = e.roll;
+         ext_pos_report.theta = e.pitch;
+         ext_pos_report.psi = e.yaw;
+
+         mcn_publish(MCN_HUB(external_pos), &ext_pos_report);
+     } break;
+
     case MAVLINK_MSG_ID_SET_ACTUATOR_CONTROL_TARGET:
         if (this_system.sysid == mavlink_msg_set_actuator_control_target_get_target_system(msg)) {
             mavlink_set_actuator_control_target_t actuator_control_target;
@@ -938,8 +964,6 @@ static fmt_err_t handle_mavlink_message(mavlink_message_t* msg, mavlink_system_t
 
             mcn_publish(MCN_HUB(mav_actuator_control), &mav_actuator_control);
         }
-        break;
-    case MAVLINK_MSG_ID_ODOMETRY: // TODO: may replace MAVLINK_MSG_ID_VISION_POSITION_ESTIMATE
         break;
     default:
         // LOG_W("unsupported mavlink msg:%d", msg->msgid);

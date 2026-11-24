@@ -71,7 +71,6 @@ typedef struct {
     uint32_t tx_frames;
     uint32_t tx_bytes;
     uint32_t tx_errors;
-    uint32_t tx_dropped;
 } osd_dp_t;
 
 /**
@@ -83,19 +82,6 @@ typedef struct {
  * @param cols Canvas columns, clamped to OSD_DP_COLS_MAX when 0 or too large.
  */
 fmt_err_t osd_dp_init(osd_dp_t* dp, rt_device_t dev, uint8_t rows, uint8_t cols);
-
-/**
- * @brief Free bytes in the transmit queue.
- */
-uint32_t osd_dp_tx_free(void);
-
-/**
- * @brief Push at most @p budget queued bytes to the UART.
- *
- * Called regularly from the OSD thread; writes are small so the caller is never
- * blocked for long. Mirrors Betaflight's buffered MSP transmit.
- */
-void osd_dp_flush(osd_dp_t* dp, uint32_t budget);
 
 /**
  * @brief Send one MSP_DISPLAYPORT frame.

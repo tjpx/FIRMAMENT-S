@@ -36,7 +36,6 @@ static osd_config_t s_config = {
     .clear_interval_s = 0,
     .legacy = false,
     .dma_tx = false,
-    .clear_each_frame = true,
     .test_pattern = false,
     .debug = false,
 };
@@ -172,14 +171,6 @@ fmt_err_t osd_toml_config(toml_table_t* table)
                 s_config.legacy = (bval != 0);
             } else {
                 TOML_DBG_W("fail to parse legacy value\n");
-            }
-        } else if (MATCH(key, "clear-each-frame")) {
-            int bval;
-
-            if (toml_bool_in(table, key, &bval) == 0) {
-                s_config.clear_each_frame = (bval != 0);
-            } else {
-                TOML_DBG_W("fail to parse clear-each-frame value\n");
             }
         } else if (MATCH(key, "test-pattern")) {
             int bval;

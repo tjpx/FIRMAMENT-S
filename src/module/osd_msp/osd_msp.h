@@ -27,7 +27,7 @@ extern "C" {
 
 /* Thread priority is OSD_THREAD_PRIORITY, defined in fmt_def.h. */
 #define OSD_MSP_THREAD_STACK 4096
-#define OSD_MSP_THREAD_TICK  5
+#define OSD_MSP_THREAD_TICK  10
 
 /**
  * @brief Start the OSD output.

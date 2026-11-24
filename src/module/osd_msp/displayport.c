@@ -17,19 +17,6 @@
 
 #include "module/osd_msp/displayport.h"
 
-/*
- * Frames are queued here and pushed to the UART in small chunks by
- * osd_dp_flush(). This mirrors Betaflight's buffered MSP transmit: the OSD
- * logic never blocks on the UART, so the frame cadence stays even even when the
- * serial driver is polled.
- */
-#define DP_TX_RING_SIZE 1024
-
-static uint8_t s_ring[DP_TX_RING_SIZE];
-static uint16_t s_ring_head;  /* next write slot */
-static uint16_t s_ring_tail;  /* next read slot */
-static uint16_t s_ring_count;
-
 static size_t dp_strnlen(const char* str, size_t max_len)
 {
     size_t len = 0;
@@ -41,69 +28,28 @@ static size_t dp_strnlen(const char* str, size_t max_len)
     return len;
 }
 
+/* Kept static so a DMA transmit would still see valid data. */
+static uint8_t s_tx_frame[MSP_V1_FRAME_MAX];
+
 static fmt_err_t dp_write_frame(osd_dp_t* dp, const uint8_t* frame, int frame_len)
 {
-    int i;
+    rt_size_t written;
 
     if (dp == RT_NULL || dp->dev == RT_NULL || frame == RT_NULL || frame_len <= 0) {
         return FMT_EINVAL;
     }
 
-    if ((uint32_t)frame_len > osd_dp_tx_free()) {
-        dp->tx_dropped++;
-        return FMT_EBUSY;
-    }
+    written = rt_device_write(dp->dev, dp->timeout, frame, (rt_size_t)frame_len);
 
-    for (i = 0; i < frame_len; i++) {
-        s_ring[s_ring_head] = frame[i];
-        s_ring_head = (uint16_t)((s_ring_head + 1u) % DP_TX_RING_SIZE);
+    if (written != (rt_size_t)frame_len) {
+        dp->tx_errors++;
+        return FMT_ERROR;
     }
-
-    s_ring_count = (uint16_t)(s_ring_count + (uint16_t)frame_len);
 
     dp->tx_frames++;
     dp->tx_bytes += (uint32_t)frame_len;
 
     return FMT_EOK;
-}
-
-uint32_t osd_dp_tx_free(void)
-{
-    return (uint32_t)(DP_TX_RING_SIZE - s_ring_count);
-}
-
-void osd_dp_flush(osd_dp_t* dp, uint32_t budget)
-{
-    uint32_t chunk;
-    rt_size_t written;
-
-    if (dp == RT_NULL || dp->dev == RT_NULL || budget == 0u || s_ring_count == 0u) {
-        return;
-    }
-
-    if (budget > s_ring_count) {
-        budget = s_ring_count;
-    }
-
-    chunk = budget;
-
-    if ((uint32_t)s_ring_tail + chunk > DP_TX_RING_SIZE) {
-        chunk = DP_TX_RING_SIZE - s_ring_tail;
-    }
-
-    written = rt_device_write(dp->dev, 0, &s_ring[s_ring_tail], chunk);
-
-    if (written == 0) {
-        dp->tx_errors++;
-        return;
-    }
-
-    s_ring_tail = (uint16_t)((s_ring_tail + written) % DP_TX_RING_SIZE);
-    s_ring_count = (uint16_t)(s_ring_count - written);
-
-    if (written < chunk) {
-        dp->tx_errors++;
-    }
 }
 
 fmt_err_t osd_dp_init(osd_dp_t* dp, rt_device_t dev, uint8_t rows, uint8_t cols)
@@ -122,19 +68,18 @@ fmt_err_t osd_dp_init(osd_dp_t* dp, rt_device_t dev, uint8_t rows, uint8_t cols)
 
 fmt_err_t osd_dp_send(osd_dp_t* dp, uint8_t subcmd, const uint8_t* data, uint8_t len)
 {
-    static uint8_t frame[MSP_V1_FRAME_MAX];
     int frame_len;
 
     if (dp == RT_NULL) {
         return FMT_EINVAL;
     }
 
-    frame_len = msp_v1_encode_displayport(frame, sizeof(frame), subcmd, data, len);
+    frame_len = msp_v1_encode_displayport(s_tx_frame, sizeof(s_tx_frame), subcmd, data, len);
     if (frame_len < 0) {
         return FMT_EINVAL;
     }
 
-    return dp_write_frame(dp, frame, frame_len);
+    return dp_write_frame(dp, s_tx_frame, frame_len);
 }
 
 fmt_err_t osd_dp_heartbeat(osd_dp_t* dp)

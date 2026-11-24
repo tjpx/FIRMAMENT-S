@@ -35,7 +35,6 @@ static uint32_t s_rx_bytes;
 static uint32_t s_rx_requests;
 static bool s_rxlog;
 static uint32_t s_rxlog_left;
-static uint32_t s_frame_skipped;
 #define OSD_OVERLAY_MAX 8
 static uint32_t s_dp_timeout;
 static char s_overlay_text[OSD_OVERLAY_MAX][OSD_DP_STR_MAX + 1];
@@ -77,8 +76,6 @@ static void osd_draw_overlay(void)
  * Betaflight-compatible frame, see displayport_msp.c + osd.c:
  *   heartbeat -> CLEAR -> every element -> HUD -> DRAW
  * sent at osdConfig framerate (12 Hz). Frames are queued and drained by
- * osd_dp_flush(); if the queue is too full the frame is skipped instead of
- * blocking, which keeps the cadence even.
  */
 static void osd_refresh_full(void)
 {
@@ -87,7 +84,10 @@ static void osd_refresh_full(void)
     osd_dp_heartbeat(&s_dp);
     osd_items_update();
 
-    if (s_cfg.clear_each_frame) {
+    if (s_cfg.clear_interval_s > 0
+        && (s_last_clear_ms == 0
+            || (systime_now_ms() - s_last_clear_ms) >= (uint32_t)s_cfg.clear_interval_s * 1000u)) {
+        s_last_clear_ms = systime_now_ms();
         osd_dp_clear(&s_dp);
     }
 
@@ -115,9 +115,6 @@ static void osd_refresh_full(void)
 
     osd_draw_overlay();
     osd_dp_draw(&s_dp);
-
-    /* Send the whole frame in one burst, like Betaflight's buffered push. */
-    osd_dp_flush(&s_dp, 1024u);
 }
 
 /*
@@ -285,9 +282,6 @@ static void osd_thread_entry(void* parameter)
 
         if (!s_cfg.legacy) {
             osd_rx_poll();
-
-            /* Safety drain: never leave bytes stuck in the queue. */
-            osd_dp_flush(&s_dp, 32u);
         }
 
         sys_msleep(OSD_MSP_THREAD_TICK);
@@ -372,7 +366,7 @@ fmt_err_t osd_msp_init(const osd_config_t* config)
     }
 
     s_dp.timeout = s_dp_timeout;
-    osd_hud_set_erase(!s_cfg.clear_each_frame);
+
 
     s_thread = rt_thread_create("osd", osd_thread_entry, RT_NULL,
                                 OSD_MSP_THREAD_STACK, OSD_THREAD_PRIORITY,
@@ -460,36 +454,15 @@ static int cmd_osd(int argc, char** argv)
     } else if (strcmp(argv[1], "pointoff") == 0) {
         s_overlay_count = 0;
         printf("overlay cleared\n");
-    } else if (strcmp(argv[1], "blank") == 0 && argc >= 5) {
-        int row = atoi(argv[2]);
-        int col = atoi(argv[3]);
-        int count = atoi(argv[4]);
-        char spaces[OSD_DP_STR_MAX + 1];
-        int i;
-
-        if (count > OSD_DP_STR_MAX) {
-            count = OSD_DP_STR_MAX;
-        }
-        if (count < 0) {
-            count = 0;
-        }
-        for (i = 0; i < count; i++) {
-            spaces[i] = ' ';
-        }
-        spaces[count] = '\0';
-        osd_dp_write_string(&s_dp, (uint8_t)row, (uint8_t)col, 0, spaces);
-        osd_dp_draw(&s_dp);
-        printf("blank %d chars at (%d,%d)\n", count, row, col);
     } else if (strcmp(argv[1], "stat") == 0) {
         printf("dev=%s baud=%u %ux%u %uHz hud=%d paused=%d\n",
                s_cfg.device, (unsigned)s_cfg.baudrate, (unsigned)s_cfg.cols,
                (unsigned)s_cfg.rows,
                (unsigned)(s_cfg.refresh_hz == 0 ? 10 : s_cfg.refresh_hz),
                (int)s_cfg.hud, (int)s_paused);
-        printf("tx frames=%u bytes=%u errors=%u dropped=%u skipped=%u max_refresh=%u us\n",
+        printf("tx frames=%u bytes=%u errors=%u max_refresh=%u us\n",
                (unsigned)s_dp.tx_frames, (unsigned)s_dp.tx_bytes,
-               (unsigned)s_dp.tx_errors, (unsigned)s_dp.tx_dropped,
-               (unsigned)s_frame_skipped, (unsigned)s_max_refresh_us);
+               (unsigned)s_dp.tx_errors, (unsigned)s_max_refresh_us);
         printf("rx bytes=%u requests=%u\n",
                (unsigned)s_rx_bytes, (unsigned)s_rx_requests);
     } else {
