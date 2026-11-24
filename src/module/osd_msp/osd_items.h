@@ -75,6 +75,9 @@ uint8_t osd_items_count(void);
  */
 bool osd_items_get_attitude(float* roll_deg, float* pitch_deg, float* yaw_deg);
 
+/* Armed state, used by the MSP_STATUS reply. */
+bool osd_items_get_armed(void);
+
 #ifdef __cplusplus
 }
 #endif

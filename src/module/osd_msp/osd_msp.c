@@ -19,10 +19,12 @@
 
 #include "hal/serial/serial.h"
 #include "module/osd_msp/osd_hud.h"
+#include "module/osd_msp/msp_responder.h"
 #include "module/osd_msp/osd_items.h"
 #include "module/osd_msp/osd_msp.h"
 
 static osd_dp_t s_dp;
+static msp_resp_t s_resp;
 static osd_config_t s_cfg;
 static rt_thread_t s_thread = RT_NULL;
 static bool s_running = false;
@@ -218,6 +220,9 @@ static void osd_rx_poll(void)
         }
     }
 
+    msp_resp_set_armed(&s_resp, osd_items_get_armed());
+    msp_resp_feed(&s_resp, buf, n);
+
     if (s_rxlog && s_rxlog_left > 0) {
         uint32_t left = s_rxlog_left;
 
@@ -366,6 +371,7 @@ fmt_err_t osd_msp_init(const osd_config_t* config)
     }
 
     s_dp.timeout = s_dp_timeout;
+    msp_resp_init(&s_resp, &s_dp);
 
 
     s_thread = rt_thread_create("osd", osd_thread_entry, RT_NULL,
@@ -436,8 +442,10 @@ static int cmd_osd(int argc, char** argv)
         printf("rxlog on (%u bytes so far, %u requests)\n",
                (unsigned)s_rx_bytes, (unsigned)s_rx_requests);
     } else if (strcmp(argv[1], "rxstat") == 0) {
-        printf("rx bytes=%u requests=%u\n",
-               (unsigned)s_rx_bytes, (unsigned)s_rx_requests);
+        printf("rx bytes=%u requests=%u msp_req=%u last_cmd=%u bad_crc=%u canvas=%ux%u\n",
+               (unsigned)s_rx_bytes, (unsigned)s_rx_requests,
+               (unsigned)s_resp.requests, (unsigned)s_resp.last_cmd,
+               (unsigned)s_resp.bad_crc, (unsigned)s_dp.cols, (unsigned)s_dp.rows);
     } else if (strcmp(argv[1], "point") == 0 && argc >= 5) {
         if (s_overlay_count >= OSD_OVERLAY_MAX) {
             s_overlay_count = 0;
@@ -463,8 +471,10 @@ static int cmd_osd(int argc, char** argv)
         printf("tx frames=%u bytes=%u errors=%u max_refresh=%u us\n",
                (unsigned)s_dp.tx_frames, (unsigned)s_dp.tx_bytes,
                (unsigned)s_dp.tx_errors, (unsigned)s_max_refresh_us);
-        printf("rx bytes=%u requests=%u\n",
-               (unsigned)s_rx_bytes, (unsigned)s_rx_requests);
+        printf("rx bytes=%u requests=%u msp_req=%u last_cmd=%u bad_crc=%u canvas=%ux%u\n",
+               (unsigned)s_rx_bytes, (unsigned)s_rx_requests,
+               (unsigned)s_resp.requests, (unsigned)s_resp.last_cmd,
+               (unsigned)s_resp.bad_crc, (unsigned)s_dp.cols, (unsigned)s_dp.rows);
     } else {
         printf("unknown osd command: %s\n", argv[1]);
     }

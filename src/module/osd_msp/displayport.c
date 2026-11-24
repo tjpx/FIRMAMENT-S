@@ -82,6 +82,22 @@ fmt_err_t osd_dp_send(osd_dp_t* dp, uint8_t subcmd, const uint8_t* data, uint8_t
     return dp_write_frame(dp, s_tx_frame, frame_len);
 }
 
+fmt_err_t osd_dp_send_raw(osd_dp_t* dp, uint8_t cmd, const uint8_t* data, uint8_t len)
+{
+    int frame_len;
+
+    if (dp == RT_NULL) {
+        return FMT_EINVAL;
+    }
+
+    frame_len = msp_v1_encode(s_tx_frame, sizeof(s_tx_frame), cmd, data, len);
+    if (frame_len < 0) {
+        return FMT_EINVAL;
+    }
+
+    return dp_write_frame(dp, s_tx_frame, frame_len);
+}
+
 fmt_err_t osd_dp_heartbeat(osd_dp_t* dp)
 {
     return osd_dp_send(dp, OSD_DP_HEARTBEAT, RT_NULL, 0);
