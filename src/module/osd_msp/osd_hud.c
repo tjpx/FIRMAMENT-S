@@ -75,7 +75,18 @@ void osd_hud_reset(void)
 
 static void hud_put_char(osd_dp_t* dp, int row, int col, char ch)
 {
-    osd_dp_write_string(dp, (uint8_t)row, (uint8_t)col, 0, &ch);
+    /*
+     * osd_dp_write_string() measures the text with strnlen(), so the buffer
+     * MUST be NUL terminated. Passing the address of a bare local char let it
+     * walk into adjacent stack memory and send random trailing characters
+     * (seen on screen as "MAX (" / "°f" right after every horizon dash).
+     */
+    char buf[2];
+
+    buf[0] = ch;
+    buf[1] = '\0';
+
+    osd_dp_write_string(dp, (uint8_t)row, (uint8_t)col, 0, buf);
 }
 
 static bool hud_draw_horizon(osd_dp_t* dp, float roll_deg, float pitch_deg)
