@@ -109,6 +109,9 @@ fmt_err_t osd_dp_send(osd_dp_t* dp, uint8_t subcmd, const uint8_t* data, uint8_t
 
 /* Convenience wrappers for the sub commands without payload. */
 fmt_err_t osd_dp_heartbeat(osd_dp_t* dp);
+
+/* Send one raw MSP v1 frame with an arbitrary command id (VTX replies). */
+fmt_err_t osd_dp_send_raw(osd_dp_t* dp, uint8_t cmd, const uint8_t* data, uint8_t len);
 fmt_err_t osd_dp_release(osd_dp_t* dp);
 fmt_err_t osd_dp_clear(osd_dp_t* dp);
 fmt_err_t osd_dp_draw(osd_dp_t* dp);
