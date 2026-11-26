@@ -134,4 +134,6 @@ target = "SIEON S1"
     heartbeat-ms = 500                         #tjpx
     hud = true                                 #tjpx
     legacy = false                             #tjpx
-    clear-interval-s = 0                       #tjpx
+clear-interval-s = 0                       #tjpx
+    dma-tx = true                              #tjpx
+    frame-gap-us = 0                           #tjpx
