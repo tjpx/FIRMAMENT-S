@@ -181,6 +181,14 @@ fmt_err_t osd_toml_config(toml_table_t* table)
             } else {
                 TOML_DBG_W("fail to parse clear-each-frame value\n");
             }
+        } else if (MATCH(key, "frame-gap-us")) {
+            int64_t ival;
+
+            if (toml_int_in(table, key, &ival) == 0) {
+                s_config.frame_gap_us = (uint32_t)ival;
+            } else {
+                TOML_DBG_W("fail to parse frame-gap-us value\n");
+            }
         } else if (MATCH(key, "test-pattern")) {
             int bval;
 

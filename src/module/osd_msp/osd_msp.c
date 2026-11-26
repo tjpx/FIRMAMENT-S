@@ -378,6 +378,7 @@ fmt_err_t osd_msp_init(const osd_config_t* config)
 
     s_dp.timeout = s_dp_timeout;
     msp_resp_init(&s_resp, &s_dp);
+    osd_dp_set_frame_gap(s_cfg.frame_gap_us);
     osd_hud_set_erase(!s_cfg.clear_each_frame);
 
     s_thread = rt_thread_create("osd", osd_thread_entry, RT_NULL,

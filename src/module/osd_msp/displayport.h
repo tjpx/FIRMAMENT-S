@@ -97,6 +97,13 @@ uint32_t osd_dp_tx_free(void);
  */
 void osd_dp_flush(osd_dp_t* dp, uint32_t budget);
 
+/*
+ * Optional inter-frame gap in microseconds. Betaflight spreads its elements
+ * over scheduler cycles, so its MSP frames never arrive strictly back-to-back;
+ * a zero-gap DMA burst can overflow the VTX parser.
+ */
+void osd_dp_set_frame_gap(uint32_t gap_us);
+
 /**
  * @brief Send one MSP_DISPLAYPORT frame.
  *
