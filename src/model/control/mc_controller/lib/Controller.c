@@ -70,7 +70,9 @@ struct_YUVwBtBTzwKJDzRziwWpiH CONTROL_PARAM = {
   1.57079637F,
   3.14159274F,
   0.5F,
-  1U
+  1U,
+  0.5F,
+  1350.0F
 } ;                                    /* Variable: CONTROL_PARAM
                                         * Referenced by:
                                         *   '<S109>/hover_throttle'
@@ -415,6 +417,9 @@ void Controller_step(void)
   real32_T rtb_Gain_idx_0;
   real32_T rtb_DiscreteTimeIntegrator_i_id;
   real32_T rtb_DiscreteTimeIntegrator_i__0;
+  real32_T bf_tpa_factor;
+  real32_T bf_tpa_thr;
+  real32_T bf_tpa_bp;
 
   /* Outputs for Enabled SubSystem: '<S5>/Velocity_Controller' incorporates:
    *  EnablePort: '<S57>/Enable'
@@ -1620,6 +1625,36 @@ void Controller_step(void)
     }
   }
 
+  /* ------------------------------------------------------------------
+   * PATCH (hand-edit): TPA (throttle PID attenuation).
+   *
+   * Extends Betaflight's tpa_rate / tpa_breakpoint to FMT: above the
+   * breakpoint the P and D terms of roll/pitch are attenuated linearly so
+   * the rate loop gain does not grow with throttle (full-throttle
+   * oscillation on a 5-inch quad, see mlog6).  Yaw is left unattenuated.
+   * MC_TPA_RATE=0 disables the feature.
+   * ------------------------------------------------------------------ */
+  bf_tpa_factor = 1.0F;
+  if ((CONTROL_PARAM.MC_TPA_RATE > 0.0F) && (Controller_U.FMS_Out.ctrl_mode <= 3)) {
+    bf_tpa_thr = ((real32_T)Controller_U.FMS_Out.throttle_cmd - 1000.0F) * 0.001F;
+    bf_tpa_bp = (CONTROL_PARAM.MC_TPA_BREAKPOINT - 1000.0F) * 0.001F;
+    if (bf_tpa_bp < 0.0F) {
+      bf_tpa_bp = 0.0F;
+    } else if (bf_tpa_bp > 0.99F) {
+      bf_tpa_bp = 0.99F;
+    }
+    if (bf_tpa_thr > bf_tpa_bp) {
+      if (bf_tpa_thr > 1.0F) {
+        bf_tpa_thr = 1.0F;
+      }
+      bf_tpa_factor = 1.0F - (CONTROL_PARAM.MC_TPA_RATE * (bf_tpa_thr - bf_tpa_bp) /
+        (1.0F - bf_tpa_bp));
+      if (bf_tpa_factor < 0.05F) {
+        bf_tpa_factor = 0.05F;
+      }
+    }
+  }
+
   /* DeadZone: '<S68>/Dead Zone' */
   if (rate_cmd_B_radPs[0] > 0.1F) {
     rtb_Add3 = rate_cmd_B_radPs[0] - 0.1F;
@@ -1638,10 +1673,10 @@ void Controller_step(void)
    *  Product: '<S71>/Multiply'
    *  Sum: '<S65>/Add'
    */
-  rtb_Sum[0] = ((CONTROL_PARAM.MC_ROLLRATE_P *
-                 Controller_DW.DiscreteTimeIntegrator5_DSTATE[0] +
+  rtb_Sum[0] = (((CONTROL_PARAM.MC_ROLLRATE_P *
+                  Controller_DW.DiscreteTimeIntegrator5_DSTATE[0]) * bf_tpa_factor +
                  Controller_DW.DiscreteTimeIntegrator_DSTATE[0]) +
-                rtb_att_error_B_rad_idx_1) + 1.11111116F * rtb_Add3 *
+                rtb_att_error_B_rad_idx_1 * bf_tpa_factor) + 1.11111116F * rtb_Add3 *
     CONTROL_PARAM.MC_ROLLRATE_FF;
 
   /* DeadZone: '<S68>/Dead Zone' */
@@ -1662,10 +1697,10 @@ void Controller_step(void)
    *  Product: '<S71>/Multiply'
    *  Sum: '<S65>/Add'
    */
-  rtb_Sum[1] = ((CONTROL_PARAM.MC_PITCHRATE_P *
-                 Controller_DW.DiscreteTimeIntegrator5_DSTATE[1] +
+  rtb_Sum[1] = (((CONTROL_PARAM.MC_PITCHRATE_P *
+                  Controller_DW.DiscreteTimeIntegrator5_DSTATE[1]) * bf_tpa_factor +
                  Controller_DW.DiscreteTimeIntegrator_DSTATE[1]) +
-                rtb_att_error_B_rad_idx_0) + 1.11111116F * rtb_Add3 *
+                rtb_att_error_B_rad_idx_0 * bf_tpa_factor) + 1.11111116F * rtb_Add3 *
     CONTROL_PARAM.MC_PITCHRATE_FF;
 
   /* DeadZone: '<S68>/Dead Zone' */
@@ -4284,7 +4319,6 @@ void Controller_step(void)
     real32_T rtb_Saturation1_m_idx_0_e;
     real32_T rtb_Saturation1_m_idx_1_e;
     real32_T rtb_Saturation1_m_idx_2_e;
-    real32_T u0_tmp_e;
 
     /* Saturate: '<S14>/Saturation2' */
     if (rtb_Switch > 1.0F) {

@@ -77,6 +77,11 @@ static param_t __param_list[] = {
     /* BF-like motor idle while armed (us). Disarm is the only way to stop the
      * motors; set to 1000 to force a hard stop at zero throttle. */
     PARAM_UINT16(MC_MOTOR_IDLE, 1055),
+    /* TPA (throttle PID attenuation): attenuate roll/pitch P/D above the
+     * breakpoint so the rate loop gain does not grow with throttle.
+     * MC_TPA_RATE=0 disables it (0..1). MC_TPA_BREAKPOINT is in us. */
+    PARAM_FLOAT(MC_TPA_RATE, 0.5),
+    PARAM_FLOAT(MC_TPA_BREAKPOINT, 1350),
 };
 PARAM_GROUP_DEFINE(CONTROL, __param_list);
 
@@ -161,6 +166,8 @@ static void init_parameter(void)
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_SAFE_COL_LIMIT_EN), &mc_safe_col_limit_en));
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_AIRMODE), &CONTROL_PARAM.MC_AIRMODE));
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_MOTOR_IDLE), &mc_motor_idle));
+    FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_TPA_RATE), &CONTROL_PARAM.MC_TPA_RATE));
+    FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_TPA_BREAKPOINT), &CONTROL_PARAM.MC_TPA_BREAKPOINT));
 }
 
 /* ---------------------------------------------------------------------------

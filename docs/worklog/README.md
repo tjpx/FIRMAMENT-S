@@ -33,12 +33,13 @@ D 项改纯陀螺导数、动态低通/陷波/RPM 滤波、anti-gravity、iterm 
 | 4 | P0-4 status=2 怠速 1150 µs 参数化 | ⏸ 模型侧 | 生成代码 `Controller.c:2430` |
 | 5 | **模型侧：BF 式 airmode（QuadX）** | ✅ 已实现（手改生成代码） | 最小集体平移、差动按 range 归一化、`MC_AIRMODE` 门控 |
 | 6 | **BF 式电机怠速** | ✅ 已实现（参数化） | `MC_MOTOR_IDLE`，默认 1055 µs（≈BF 5.5%） |
-| 7 | P1 调参（P/I/D 与限幅） | 🟡 进行中（诊断阶段） | 新固件实测（mlog5）：怠速地板生效（0% 帧到 1000），但差动仍顶到 1055 怠速地板（83%）、D 滚转 0.53/pitch 0.82 仍饱和；10.44 Hz 极限环 ±2.2~2.7 rad/s。**限幅只作诊断，不作为解**（见报告 §4.1） |
+| 7 | P1 调参（P/I/D 与限幅） | 🟡 进行中（诊断阶段） | 新固件 + D=0.001/0.0015：低油门（<1300）平稳，**>~1310 激发 7~8 Hz 极限环**（mlog6）；已加 TPA 待复测。**限幅只作诊断，不作为解**（见报告 §4.1） |
 | 8 | P1.5 日志增强 | ⬜ 待做 | Control 总线加 `rate_cmd/rate_est/torque/corr/scale` |
 | 9 | **P2a D 结构：纯陀螺导数 + dterm 滤波** | ⬜ 待做（最高优先） | 消除"打杆撞 D"/D 饱和的结构性根因；模型侧手改，生成代码有 `PATCH (hand-edit)` 标注 |
 | 10 | P2b iterm relax / 抗饱和 | ⬜ 待做 | 避免饱和期间 I windup |
-| 11 | P2c 动态滤波 / 陷波 | ⬜ 待做 | 压 D 噪声、降低 30 Hz 双低通滞后 |
-| 12 | P2d 限幅按设计重定 | ⬜ 待做 | 结构改完后由台架包络推导：D clamp ≈ Kd × max\|d(rate)/dt\|，I clamp ≈ 配平需求 + 裕度；目标"正常飞行不触顶" |
+| 11 | **P2c-1 TPA（油门 PID 衰减）** | ✅ 已实现（参数化） | `MC_TPA_RATE` / `MC_TPA_BREAKPOINT`；roll/pitch 的 P/D 在断点以上线性衰减，yaw 不衰减；测试见 `tpa_test.py` |
+| 12 | P2c-2 动态滤波 / 陷波 | ⬜ 待做 | 压 D 噪声、降低 30 Hz 双低通滞后 |
+| 13 | P2d 限幅按设计重定 | ⬜ 待做 | 结构改完后由台架包络推导：D clamp ≈ Kd × max\|d(rate)/dt\|，I clamp ≈ 配平需求 + 裕度；目标"正常飞行不触顶" |
 
 ### 2.1 飞行日志
 
@@ -62,6 +63,8 @@ FMT 当前"D 限幅 ±0.2↔±0.5"的实验只是在移动极限环工作点，�
 | `MC_SAFE_COL_LIMIT_EN` | uint8 | 1 | 手动模式集体推力 ≤ 油门指令（安全兜底） |
 | `MC_AIRMODE` | uint8 | 1 | 1 = BF 式最小集体平移（权限优先）；0 = 低油门差动降权（推力优先） |
 | `MC_MOTOR_IDLE` | uint16 | 1055 | 解锁状态下电机怠速下限（µs）；1000 = 允许零油门停桨 |
+| `MC_TPA_RATE` | float | 0.5 | 油门 PID 衰减比例（0~1，0=关闭）；作用于 roll/pitch 的 P/D |
+| `MC_TPA_BREAKPOINT` | float | 1350 | TPA 起始油门（µs）；低于此值不衰减 |
 
 - 参数按名字管理，运行时 `param set` / `param load` 即时生效，`param save` 固化；
 - 固件中已确认参数名可见（strings 检查）。
@@ -121,6 +124,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-09 | 归档全部飞行日志（`logs/`，5 份，含 sha256/参数/发现）与分析脚本（`tools/`）；新增 mlog4 分析（D 限幅 ±0.5、D=0.003，10.18 Hz 极限环，89% 底部截断，pitch 尖峰待查） |
 | 2026-12-09 | 将"限幅设计原则"并入分析报告 §4.1，并据此修订 §6 计划：P1 调参降为诊断，P2 拆分为 P2a D 结构（最高优先）→ P2b iterm relax → P2c 动态滤波 → P2d 限幅重定 |
 | 2026-12-09 | 归档新固件日志 `mlog5_newfw_20261209.bin`（BF 混控 + 怠速）：怠速地板生效、0% 帧到 1000，但 83% 帧顶到 1055 怠速地板、D 仍饱和，10.44 Hz 极限环；附调参建议（D 归一化偏高 ~5 倍） |
+| 2026-12-09 | 归档 `mlog6_highthr_20261209.bin`：D 0.001/0.0015 后低油门平稳、>~1310 µs 激发 7~8 Hz 极限环（无高频振动）；新增 **TPA**（`MC_TPA_RATE`/`MC_TPA_BREAKPOINT`，roll/pitch P/D 衰减），`tpa_test.py` 通过 |
 
 ## 6. 关键决策
 
@@ -138,5 +142,5 @@ if MC_SAFE_COL_LIMIT_EN:
 - 飞行日志归档：[logs/README.md](logs/README.md)（原始 bin + sha256 + 参数 + 发现）
 - 分析脚本：[tools/](tools/)（`dump_mlog.py`、`mlog_generic.py`、`osc_analyze.py`）
 - 事故日志解析：`.analysis/mlog2_out/`（`mlog1 (1).bin`）、`.analysis/mlog3_out/`、`.analysis/mlog10_out/`、`.analysis/mlog4_out/`
-- 验证脚本：`mixer_test.py`、`guard_test.py`
+- 验证脚本：`mixer_test.py`、`guard_test.py`、`tpa_test.py`
 - Betaflight 对照源码：`G:\fmt\betaflight`（commit `e0609b0`）
