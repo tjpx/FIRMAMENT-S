@@ -1,4 +1,4 @@
-﻿# FMT 与 Betaflight acro 控制环对比 —— 暨"低油门冲天"事故完整分析报告
+# FMT 与 Betaflight acro 控制环对比 —— 暨"低油门冲天"事故完整分析报告
 
 > 分析对象：
 > - FMT-Firmware：`G:\fmt\FMT-Firmware`（master，HEAD `d2683c0`，2026-11-26；控制器为 Simulink 生成代码，
@@ -302,6 +302,44 @@ Betaflight rates（expo 三次式 + super rate，`rc.c:190-208`）；RC smoothin
 | 19 | **控制频率/速率源** | 500 Hz 环，用 EKF 速率；FMS 250 Hz 台阶指令 | PID 环率（≤8k）用原始陀螺+轻滤波；RC 插值 | FMT 滞后更大 |
 | 20 | **默认参数安全性** | 无配置即默认值起飞：P=0.15/I=0.15/D=0.005 在 5 寸机上未调即飞 | 默认参数经大量机架验证，另有 pid_process_denom/预设 | FMT 默认值偏激进且无保护 |
 
+### 4.1 设计原则：为什么成熟飞控不需要"调限幅"（2026-12-09 补）
+
+**结论**：PX4/ArduPilot/Betaflight 同样有限幅，但限幅由**执行器包络**与**归一化设计**推导，
+正常飞行永远不触顶、**不参与调参**；FMT 的 D/I 限幅是独立旋钮（与增益无比例关系），
+再叠加"D 打在误差上 + 只有 30 Hz 双低通 + 混控非线性"，限幅被迫进入调参循环。
+**因此限幅只能当诊断/临时工作点，不能当解**；根治要改结构（见 §6 的 P2a~P2d）。
+
+**BF 依据**（本地源码 `e0609b0`）：
+
+| 机制 | BF 实现 | 效果 |
+|---|---|---|
+| 增益归一化 | `PTERM_SCALE=0.032`、`ITERM_SCALE=0.244`、`DTERM_SCALE=0.000529`（pid.h:46-52） | P/I/D 数值统一量纲 |
+| 总限幅 | `pidSumLimit=500`、`pidSumLimitYaw=400`（pid.h:37-38），混控前 `constrainf(Sum, ±limit)/1000` | 限幅在**满量程一半**，正常飞行不触发 |
+| I 限幅 | `iterm_windup=80%`（pid.c:140），`itermLimit = 0.8 × pidSumLimit` | I 上限是满量程百分比，不是孤立数字 |
+| D 限幅 | **无独立 D 限幅**；D 幅值由 `dterm_lpf1/2 + dterm_notch + D_min` 控制 | D 被滤波链压住，不会"打满" |
+| 混控 | 按 `motorMixRange` 归一化（mixer.c:665-673），airmode 只做最小必要平移 | 饱和由混控处理，不靠 PID 参数 |
+
+**PX4/AP 通用做法**（未本地核对源码）：控制器输出按构造归一化到 [-1,1]；限幅来自电机最小/最大油门
+（`MOT_SPIN_MIN/MAX`）、速率上限（`MC_ROLLRATE_MAX`、`ATC_RAT_*`）等执行器/速率约束；I 项有抗饱和；
+D 作用在测量值（陀螺）上并配陷波/低通；调参只调增益。
+
+**FMT 的四个结构缺陷**：
+1. 增益与限幅是两套独立旋钮，无归一化（`MC_ROLLRATE_D=0.003` 与 `MC_RATE_D_MAX=±0.5` 无比例关系）；
+2. D 打在误差上（`rate_cmd − gyro`），打杆阶跃直接进 D；
+3. 滤波只有 30 Hz 双低通，无 notch/RPM/动态低通；
+4. 混控非线性（旧 corr ±0.2 + [0.1,0.9] 死区，已改 BF 式；低油门底部截断仍在，mlog4：89% 帧电机到 1000 µs）。
+
+**实测证据**（见 [logs/README.md](logs/README.md)）：
+
+| P | D(roll) | D 限幅 | 结果 | 解释 |
+|---|---|---|---|---|
+| 0.15 | 0.005 | ±0.2 | ±15 rad/s 发散 | 全饱和 + corr 顶格 |
+| 0.10 | 0.005 | ±0.2 | ±9.7 @5.8 Hz | 有界极限环 |
+| 0.07 | 0.007 | ±0.2 | ±3.7 @8.7 Hz | D 饱和约 7 倍（28.6 vs 202 rad/s²） |
+| 0.07 | 0.003 | ±0.5 | ±2~3 @10.18 Hz，89% 底部截断 | D 接近线性，但低油门截断成主导 |
+
+两轮限幅实验只是把极限环**换了工作点**（5.8→8.7→10.18 Hz），没有消除——限幅不是根因。
+
 ---
 
 ## 5. "低油门冲天"机理链（结合日志）
@@ -328,48 +366,49 @@ Betaflight rates（expo 三次式 + super rate，`rc.c:190-208`）；RC smoothin
 
 ## 6. 修复建议（按优先级）
 
-### P0 — 固件兜底（不动模型，改 `control_interface.c` 或 actuator 模块，立即生效）
+> 依据 §4.1：**限幅不参与调参**。P1 的参数扫描只用于诊断（确认饱和/截断是否为主因），不作为最终解；
+> 根治顺序：P2a（D 结构）→ P2b（iterm relax）→ P2c（滤波/陷波）→ P2d（按台架包络重定限幅）。
+> 实施状态跟踪见 [README.md](README.md) 的状态总表。
 
-1. **手动模式集体推力不高于油门指令**：`Controller_step()` 之后，若 `ctrl_mode ≤ 3` 且
-   `mean(motor[0..3]) > throttle_cmd + 5µs`，按旧报告 `incident_report.md §6.B` 的
-   `limit_collective()` 思路（等比例缩差动、集体钳到指令）后处理电机输出；
-2. **油门杆到底强制停桨**：`throttle_cmd ≤ 1005` 或 `status != 3` → 4 路强制 1000 µs；
-3. **runaway 保护（抄 BF）**：任一角速率 > 10 rad/s 且电机差动 > 500 µs 持续 > 50 ms → 自动 disarm
-   （BF 逻辑 `fc/core.c:1322-1358` 可直接移植）。
-4. 顺手把 status=2 的 1150 µs 怠速改成参数（如 `MC_IDLE_THRO`）。
+### P0 — 固件兜底（已实施，提交 `51c613d7` / `5cad532f`）
 
-### P0.5 — 模型侧（Simulink，重新生成 Controller.c）
+1. **手动模式集体推力不高于油门指令**：✅ 已实现（`MC_SAFE_COL_LIMIT_EN`，默认开；`control_interface.c`）。
+2. ~~**油门到底强制停桨**~~：❌ 已移除——设计错误，停桨只应由 disarm 决定；改为 **BF 式怠速地板**
+   `MC_MOTOR_IDLE`（默认 1055 µs，仅 disarm 回 1000）。
+3. **runaway 保护（抄 BF）**：⏸ 暂缓（FMS 无固件侧 disarm 接口；速率阈值在 acro 下易误触发）。
+4. status=2 的 1150 µs 怠速参数化：⏸ 模型侧（`Controller.c:2430`）。
 
-5. `Control_Allocation` 的 `<S53>` 集体偏移改为 **BF LEGACY 语义**：
-   `corr = clamp(throttle, -min_diff, 1-max_diff)`（只抬到刚好解除削波），去掉 ±0.2 饱和、
-   去掉 scale 下限 0.5 的差动缩水、死区改为 [0,1]；或彻底改为纯 throttle-scaling；
-6. 增加参数 `MC_AIRMODE`（0/1/2：关/仅 Acro/全模式），Acro 模式且解锁后才允许偏移，并给偏移加一阶低通
-   （参考 BF commit e16ef1d 的低油门 airmode 振荡修复）；
-7. D 项改为**纯陀螺导数**（setpoint 不进 D）；P 改为**原始误差**；FF 至少加一级 PT1 平滑；
-8. I 项加 setpoint 型 relax（BF `pid.c:843-877` 可直接仿写进模型）。
+### P2a（最高优先）— D 结构：纯陀螺导数 + dterm 滤波
 
-### P1 — 调参（改好代码前的过渡，针对 5 寸机）
+5. D 输入从 `rate_cmd − gyro` 改为 **`gyro`**（消掉"打杆撞 D"，并消除 8~10 Hz 继电极限环的结构根因）；
+6. D 滤波从"30 Hz 双低通"改为 BF 式 dterm 链（如 PT1 75~150 Hz；后续可加 notch）；
+7. 台架验证：满杆阶跃下 D 不饱和；稳定悬停时 D 输出 < 20% 限幅。
 
-9. `MC_ROLLRATE_P/PITCHRATE_P` 0.15 → **0.06~0.08** 起步；`MC_ROLLRATE_I` 0.15 → **0.03~0.05**；
-   `MC_ROLLRATE_D` 0.005 → **0.008~0.012**（注意 FMT 的 D 是误差导数，要先修 D 对象再谈 D 值）；
-   `MC_RATE_I_MIN/MAX` ±0.2 → **±0.1**，`MC_RATE_D_MIN/MAX` ±0.2 → **±0.1**；
-10. 台架（系留/去桨）扫频，确认横滚轴相位裕度 ≥ 45°、增益裕度 ≥ 6 dB；观察 3~5 Hz 不再发散；
-11. 传感器侧：若换 8k 采样，把 sensor_hub.c 的 B30/A30 提到 60~100 Hz 并补一个 150~250 Hz 静态陷波
+### P2b — I 项抗饱和
+
+8. 加 setpoint 型 iterm relax（BF `pid.c:843-877` 可仿写）；或至少低油门/饱和时冻结 I 积累。
+
+### P2c — 动态滤波/陷波
+
+9. 动态低通（gyro/dterm）、静态+动态陷波（SDFT 或 RPM 滤波）；替换 30 Hz 双低通。
+
+### P2d（最后）— 限幅按设计重定
+
+10. D clamp ≈ Kd × max|d(rate)/dt|（台架实测包络）；I clamp ≈ 配平需求 + 裕度；目标"正常飞行不触顶"。
+
+### P1 — 调参（仅诊断，不求解）
+
+11. 参数扫描只用于确认非线性源：已做 D 限幅 ±0.2（8.7 Hz）与 ±0.5（10.18 Hz、89% 底部截断）两轮，
+    结论见 §4.1 证据表；台架（系留/去桨）扫频仍建议做，用于确定相位裕度与滤波参数。
+12. 传感器侧：若换 8k 采样，把 sensor_hub.c 的 B30/A30 提到 60~100 Hz 并补 150~250 Hz 静态陷波
     （5 寸机共振段）。
-
-### P2 — 中长期（对齐 BF 架构，按 §4 清单）
-
-12. 补：动态低通（gyro/dterm）、静态+动态陷波（SDFT 或 RPM 滤波）、D_min、TPA、yaw P 低通与独立限幅、
-    pidSum 总限幅、throttle boost、crash recovery、failsafe 低油门延时 disarm、RC smoothing 与 expo/rates 曲线；
-13. 日志增强：Control 总线加 `rate_cmd / rate_est / torque / corr / scale`（当前只有 10 Hz 电机输出，
-    每次定位都要靠反推）；Control_Out 日志提高到 500 Hz 至少 100 Hz。
 
 ### 验证判据
 
-- 手动/自稳任意时刻 `mean(4 电机) − throttle_cmd ≤ ±5 µs`；
-- 油门杆到底 → 4 路电机立即 **1000 µs**；
-- 地面满杆打舵 1 s，无 corr 偏移、无发散振荡；
-- 解锁后油门 < 20% 不做任何力矩指令时，电机均值 = 油门指令（允许 ±2 µs 量化）。
+- disarm → 4 路 1000 µs；解锁 + 零油门 → 怠速 `MC_MOTOR_IDLE`（默认 1055 µs）；
+- 手动/自稳悬停（守卫开启）：`mean(4 电机) − throttle_cmd ≤ ±5 µs`；
+- 满杆阶跃：D 不饱和；稳定悬停：D 输出 < 20% 限幅；
+- 参数扫描时极限环频率不再随 clamp 变化（说明限幅已退出主回路）。
 
 ---
 
@@ -401,4 +440,4 @@ Betaflight rates（expo 三次式 + super rate，`rc.c:190-208`）；RC smoothin
 
 ---
 
-*本报告基于源码走读 + 两份 mlog 日志解析交叉验证。分析脚本与产物见 `.analysis/`（`mlog2_inspect.py`、`mlog2_timeline.py`、`mlog2_zoom.py`、`mlog2_plot.py`、`mlog2_evidence.png`、`mlog2_out/`）。未修改任何固件源码。*
+*本报告基于源码走读 + 5 份 mlog 日志交叉验证（日志与发现见 [logs/README.md](logs/README.md)）。2026-12-09 起纳入改造计划（§4.1 设计原则、§6 实施计划），固件改动见 git 提交 `51c613d7`（P0 守卫）、`5cad532f`（BF 式混控 + 怠速）。*
