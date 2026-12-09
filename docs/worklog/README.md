@@ -33,7 +33,7 @@ D 项改纯陀螺导数、动态低通/陷波/RPM 滤波、anti-gravity、iterm 
 | 4 | P0-4 status=2 怠速 1150 µs 参数化 | ⏸ 模型侧 | 生成代码 `Controller.c:2430` |
 | 5 | **模型侧：BF 式 airmode（QuadX）** | ✅ 已实现（手改生成代码） | 最小集体平移、差动按 range 归一化、`MC_AIRMODE` 门控 |
 | 6 | **BF 式电机怠速** | ✅ 已实现（参数化） | `MC_MOTOR_IDLE`，默认 1055 µs（≈BF 5.5%） |
-| 7 | P1 调参（P/I/D 与限幅） | 🟡 进行中（诊断阶段） | 新固件 + D=0.001/0.0015：低油门（<1300）平稳，**>~1310 激发 7~8 Hz 极限环**（mlog6）；已加 TPA 待复测。**限幅只作诊断，不作为解**（见报告 §4.1） |
+| 7 | P1 调参（P/I/D 与限幅） | 🟡 进行中（诊断阶段） | mlog7（TPA=0.8@1280，守卫关闭）：抖动由打杆机动激发后**发散**（±13 rad/s），全程油门≤1320 使 TPA 未生效；零油门时 airmode 把电机推到 2000 → **守卫应恢复**。根因是悬停环路临界稳定 → P2a。**限幅只作诊断**（报告 §4.1） |
 | 8 | P1.5 日志增强 | ⬜ 待做 | Control 总线加 `rate_cmd/rate_est/torque/corr/scale` |
 | 9 | **P2a D 结构：纯陀螺导数 + dterm 滤波** | ⬜ 待做（最高优先） | 消除"打杆撞 D"/D 饱和的结构性根因；模型侧手改，生成代码有 `PATCH (hand-edit)` 标注 |
 | 10 | P2b iterm relax / 抗饱和 | ⬜ 待做 | 避免饱和期间 I windup |
@@ -127,6 +127,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-09 | 归档 `mlog6_highthr_20261209.bin`：D 0.001/0.0015 后低油门平稳、>~1310 µs 激发 7~8 Hz 极限环（无高频振动）；新增 **TPA**（`MC_TPA_RATE`/`MC_TPA_BREAKPOINT`，roll/pitch P/D 衰减），`tpa_test.py` 通过 |
 | 2026-12-09 | 新增工作流 skill `.dsh/skills/fmt-acro-workflow/SKILL.md`（新功能/工作记录/计划/日志归档/git 规约）；TPA 同步写入报告 §4/§6 计划 |
 | 2026-12-09 | 核实并记录 TPA 归属：PX4 有 TPA（`pid_attenuations`，roll/pitch）；ArduPilot 无 BF 式 TPA（用 `MOT_THST_EXPO` + 滤波 + 油门陷波） |
+| 2026-12-09 | 归档 `mlog7_tpa_flight_20261209.bin`：TPA=0.8@1280 未生效（油门≤1320）、打杆激发后发散、守卫关闭导致零油门 airmode 推电机到 2000；确认 FMT 无原生推力线性化（无 `MOT_THST_EXPO`/`thrust_linear` 等） |
 
 ## 6. 关键决策
 
