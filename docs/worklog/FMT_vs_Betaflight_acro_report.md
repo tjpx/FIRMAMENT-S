@@ -438,6 +438,30 @@ I 项有抗饱和；D 作用在测量值（陀螺）上并配陷波/低通；调
 | P3-6 | **推力线性化**（MOT_THST_EXPO 类） | 减小对象增益随油门变化，补 TPA | QuadX 混控输入前加曲线（`throttle^expo` 类映射） | `MC_THRST_EXPO`（0~1，0=关） | 各油门段环路增益更均匀，TPA 需求下降 |
 | P3-7 | **runaway / crash recovery** | 自动 disarm / 恢复 | 需 FMS 侧 disarm API（当前无）；BF `fc/core.c:1322-1358` 可参考 | `MC_RUNAWAY_EN`（默认 0） | 台架+仿真验证误触发率；真机首飞谨慎 |
 
+**P3-7 runaway 保护（详细设计）**
+
+BF 参考（`fc/core.c:1322-1358`）：
+- 条件：ARMED && `runaway_takeoff_prevention` && 未去激活 && 任一轴 `|pidSum| ≥ 600`（满量程 60%）
+  && 对应陀螺 `> 15 dps`（R/P）/ `> 50 dps`（yaw），**持续 75 ms** → `setArmingDisabled(RUNAWAY_TAKEOFF)` + disarm；
+- 去激活（`core.c:874-940`）：飞手完成"正常飞行"后（油门≥阈值且杆量≥15% 且三轴 |pidSum|<100，累计
+  `deactivate_delay` ms；或油门≥75% 加速），本次上电不再检查——**专门避免 acro 机动误触发**。
+
+FMT 映射方案：
+- armed：`Control_Out.status == 3`；
+- pidSum 饱和代理：`max(actuator) − min(actuator) ≥ 600 µs`（≈0.6 归一化差动；比暴露 rtb_Sum 简单且足够）；
+- 角速率：INS `p/q > 0.26 rad/s`（15 dps）、`r > 0.87 rad/s`（50 dps）；持续 75 ms 触发；
+- 动作：**立即把 4 路电机钳到 1000 µs**（安全优先）+ 请求 FMS disarm；
+- disarm 路径：`fms_interface.c` 新增 `fms_request_disarm()`，向 `gcs_cmd` hub 发布
+  `cmd_1 = FMS_Cmd_Disarm (1002)`（FMS 已订阅 gcs_cmd，枚举见 `FMS_types.h:219-231`）；
+- 去激活：首次"正常飞行"（油门>1200、|杆|>0.15、差动<100 µs 持续 5 s，或油门>75%）后置位，本次上电不再检查；
+- 参数：`MC_RUNAWAY_EN`（默认 0）、阈值先硬编码；**先做"只检测不动作"版本**（日志/计数器）验证误报率，
+  再启用 disarm。
+
+风险与验证：
+- 误触发点：acro 零油门翻滚（速率高、差动饱和）→ 必须靠去激活逻辑，或该保护**仅在 Stabilize 生效**；
+- FMS 可能因模式逻辑拒绝 disarm → 台架先验证 `gcs_cmd` 命令确实能停桨；
+- 验证顺序：台架（持机扭转，期望 75 ms 内停桨）→ 正常悬停/机动（期望不触发）→ 日志确认 disarm 原因与时机。
+
 **依赖与顺序**：
 - P3-1 最先（没有日志就无法验证后面任何一项）；
 - P3-2/P3-3 已在 §6 的 P2b/P2c-2 中列出，这里只是纳入长期视角；
