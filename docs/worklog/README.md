@@ -81,7 +81,7 @@ FMT 的"D 限幅 ±0.2↔±0.5"实验只是在移动极限环工作点，根因�
 | 4 调参（P1） | P 0.07→0.08→0.09 逐步加；D/TPA 微调；高油门与零油门降落验证 | 🟡 进行中 | 当前 P=0.07/I=0.04/D=0.003(roll)/0.004(pitch) |
 | 5 抗饱和/滤波 | P2b iterm relax；P2c-2 动态滤波/陷波 | ⬜ 待做 | — |
 | 6 限幅重定 | P2d 按台架包络推导 D/I 限幅 | ⬜ 待做 | — |
-| 7 长期可选 | anti-gravity、RC smoothing、推力线性化、runaway 保护、日志总线 P1.5 | ⬜ 待做 | — |
+| 7 长期可选 | 日志总线 P1.5、anti-gravity、RC smoothing/rates、推力线性化、runaway/crash recovery | ⬜ 待做 | 详细规划见报告 §6 **P3（P3-1~P3-7）** |
 
 **当前基线参数**：`P=0.07`、`I=0.04`、`D=0.003(roll)/0.004(pitch)`、D 限幅 ±0.5、
 `MC_AIRMODE=1`、`MC_MOTOR_IDLE=1055`、`MC_TPA_RATE=0.8`、`MC_TPA_BREAKPOINT=1280`、
@@ -167,6 +167,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-09 | 归档三份 airmode-off 日志（mlog8/9/A）：守卫恢复后同款 roll 7.4 Hz 发散（RMS 0.1→3.7）；确认 TPA/airmode 非根因。**实现 P2a**：D 改测量值导数 + 60 Hz 双 PT1（手改 `Controller.c`），`dterm_test.py` 通过 |
 | 2026-12-09 | 新增"文档结构"说明（§0）；修正报告 §6 编号重复；§4 第 4 行标注 P2a 已完成 |
 | 2026-12-09 | **P2a 验证稳定**：归档 `mlogB/mlogC_p2a_20261209.bin`（安静段 RMS 0.09、机动有界、disarm 正常）；D=0.003/0.004 生效；下一步逐步加 P |
+| 2026-12-09 | 新增长期项详细规划：报告 §6 **P3（P3-1~P3-7）**（日志总线→iterm relax→滤波→anti-gravity→RC smoothing→推力线性化→runaway），含实现位置/参数/验证判据与依赖顺序 |
 
 ## 6. 关键决策
 

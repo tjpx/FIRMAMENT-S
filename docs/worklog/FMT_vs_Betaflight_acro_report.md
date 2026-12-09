@@ -424,6 +424,29 @@ I 项有抗饱和；D 作用在测量值（陀螺）上并配陷波/低通；调
 14. 传感器侧：若换 8k 采样，把 sensor_hub.c 的 B30/A30 提到 60~100 Hz 并补 150~250 Hz 静态陷波
     （5 寸机共振段）。
 
+### P3 — 长期可选（详细规划）
+
+按优先级 P3-1 → P3-7，每项独立可交付；建议严格按顺序做（前一项是后一项的验证工具/前提）。
+
+| # | 项目 | 目的 | 实现要点（FMT 位置） | 参数 / 默认 | 验证判据 |
+|---|---|---|---|---|---|
+| P3-1 | **Control 日志总线** | 可观测：`rate_cmd / rate_est / torque(P/I/D/FF) / corr / scale` | `control_interface.c` 加 `MLOG_BUS`，在控制环内填充；建议 100 Hz（500 Hz 全量会压爆 80 KB 缓冲） | — | 日志能看到 D 是否饱和、力矩余量、corr/scale 是否触发 |
+| P3-2 | **iterm relax / 抗饱和**（P2b） | 打杆/饱和时防 I windup | `Controller.c` 的 I 项输入乘 relax factor（setpoint 高通，BF `pid.c:843-877`） | `MC_ITM_RELAX` 0/1、cutoff | 打杆回中后不漂、不反弹；饱和后姿态无慢偏 |
+| P3-3 | **动态滤波 / 陷波**（P2c-2） | 压 D 噪声、降低 30 Hz 双低通滞后 | `Controller.c` dterm 滤波链参数化；`sensor_hub.c` 加静态陷波（150~250 Hz） | `MC_DTERM_LPF_HZ`、`MC_NOTCH_HZ` | 频谱中 D 噪声不被放大；7~8 Hz 余量增加 |
+| P3-4 | **anti-gravity** | 油门突变时加速 I，减少掉高/点头 | `Controller.c`：throttle 导数 PT2 + I 加速（BF 0.34 系数），yaw 不作用 | `MC_AG_GAIN`（默认 0=关） | 油门阶跃：高度波动减小、I 不振荡 |
+| P3-5 | **RC smoothing + expo / rates** | 打杆平滑、手感曲线 | `pilot_cmd.c`/FMS 侧 PT1/PT3；FMS Acro/Stabilize 加 expo/super rate（BF `rc.c:190-208`） | `MC_RC_SMOOTH_HZ`、`MC_RC_EXPO` | 阶跃响应平滑、D 冲击消失、手感可调 |
+| P3-6 | **推力线性化**（MOT_THST_EXPO 类） | 减小对象增益随油门变化，补 TPA | QuadX 混控输入前加曲线（`throttle^expo` 类映射） | `MC_THRST_EXPO`（0~1，0=关） | 各油门段环路增益更均匀，TPA 需求下降 |
+| P3-7 | **runaway / crash recovery** | 自动 disarm / 恢复 | 需 FMS 侧 disarm API（当前无）；BF `fc/core.c:1322-1358` 可参考 | `MC_RUNAWAY_EN`（默认 0） | 台架+仿真验证误触发率；真机首飞谨慎 |
+
+**依赖与顺序**：
+- P3-1 最先（没有日志就无法验证后面任何一项）；
+- P3-2/P3-3 已在 §6 的 P2b/P2c-2 中列出，这里只是纳入长期视角；
+- P3-4/5/6 依赖 P3-1 的日志与 P2a/P2b 稳定后的基线；
+- P3-7 依赖 FMS 改造，风险最高，放最后。
+
+**每项工作流**（与本项目 skill 一致）：计划 → 参数化实现 + `PATCH (hand-edit)` 注释 →
+构建（`scons --vehicle=Multicopter --airframe=1`）→ 性质测试 → 台架/飞行验证 → 日志归档 + 文档更新。
+
 ### 验证判据
 
 - disarm → 4 路 1000 µs；解锁 + 零油门 → 怠速 `MC_MOTOR_IDLE`（默认 1055 µs）；
