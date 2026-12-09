@@ -1,4 +1,4 @@
-# FMT 与 Betaflight acro 控制环对比 —— 暨"低油门冲天"事故完整分析报告
+﻿# FMT 与 Betaflight acro 控制环对比 —— 暨"低油门冲天"事故完整分析报告
 
 > 分析对象：
 > - FMT-Firmware：`G:\fmt\FMT-Firmware`（master，HEAD `d2683c0`，2026-11-26；控制器为 Simulink 生成代码，

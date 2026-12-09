@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """独立复现 manual_throttle_guard 的数学，验证其性质。"""
 
 PWM_MIN, PWM_MAX, STOP_THR = 1000.0, 2000.0, 1005.0
