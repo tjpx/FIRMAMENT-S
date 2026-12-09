@@ -420,6 +420,10 @@ I 项有抗饱和；D 作用在测量值（陀螺）上并配陷波/低通；调
     `D clamp = ±AUTH`、`I clamp = ±0.4×AUTH`，每控制步刷新；`MC_RATE_D_MIN/MAX`、
     `MC_RATE_I_MIN/MAX` 四个独立参数已移除（`limits_test.py` 验证 0.5 时复现旧值 ±0.5/±0.2）。
     BF 对应：`pidSumLimit`（归一化总限幅）+ `iterm_windup`（I 比例），即"限幅由输出尺度推导，不单独调"。
+    参考值（PX4，`mc_rate_control_params.yaml`）：`MC_RR_INT_LIM = 0.30`（roll/pitch 积分限幅）、
+    `MC_YR_INT_LIM = 0.30`（yaw），总力矩输出 `constrain(torque, -1, 1)`，**没有独立 D 限幅**；
+    PX4 另有"饱和时停止积分"的抗饱和，FMT 尚无（P2b）。因此 FMT 当前 I 限幅（0.4×AUTH=0.2）
+    比 PX4 的 0.30 更保守——等 P2b 抗饱和实现后，可把 I 分数提到 0.6（=0.3，对齐 PX4）。
     后续若要更严格，再由台架包络反推 AUTH，而不是回到逐项调限幅。
 
 ### P1 — 调参（仅诊断，不求解）
