@@ -18,6 +18,28 @@
 **当前"主要文档"就两个**：`README.md`（工作记录/状态）+ `FMT_vs_Betaflight_acro_report.md`（分析/计划）；
 其余是按需更新的归档与测试。
 
+### 0.1 当前状态摘要（2026-12-09，供下次接续）
+
+**一句话**：FMT acro 已从"低油门冲天 + 7~8 Hz 发散"收敛到"**P=0.07 稳定飞行**"；剩余是飞行验证与鲁棒性补强。
+
+**基线参数**（飞行验证用）：`P=0.07`、`I=0.04`、`D=0.003(roll)/0.004(pitch)`；
+`MC_RATE_AUTH=0.5`（刷 P2d 固件后；旧固件等价于 D ±0.5 / I ±0.2）；`MC_AIRMODE=1`、
+`MC_MOTOR_IDLE=1055`、`MC_TPA_RATE=0.8`、`MC_TPA_BREAKPOINT=1280`、`MC_SAFE_COL_LIMIT_EN=1`。
+
+**已完成**：A1~A7（见 §2.5）；关键提交 `51c613d7`（守卫）、`5cad532f`（BF 混控+怠速）、
+`734cad63`（TPA）、`b6ecce97`（P2a）、`e931e5cf`（P2d 自动限幅）。
+
+**固件**：最新代码含 P2d（`e931e5cf`）；飞行验证用现有 P2a 固件（`b6ecce97`）即可（AUTH=0.5 行为等价）。
+
+**下一步**：
+1. 飞行验证 V1~V5（§2.4），通过后更新 §2.5 的验收状态；
+2. 按日志数据在 **P2b iterm relax** 与 **P2c-2 滤波/陷波** 之间选先做；
+3. P3-7 runaway（先"只检测"）→ P3-4 anti-gravity 等长期项；
+4. 手改的生成代码（airmode/TPA/P2a）同步到 Simulink 模型 `G:\fmt\FMT-Model`，避免重新生成被覆盖。
+
+**工作区约定**：`.analysis/`、`.vs/`、`sysconfig.toml` 已加入 `.gitignore`（临时产物/本机配置不提交）；
+飞行日志归档在 `docs/worklog/logs/`（`.gitignore` 忽略 `*.bin`，用 `git add -f`）。
+
 ## 1. 目标与范围
 
 **目标**：把 FMT 的手动模式混控/airmode 行为改成 Betaflight 式语义，消除"低油门冲天"，

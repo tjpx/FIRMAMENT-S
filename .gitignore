@@ -28,6 +28,10 @@ build
 *.orig
 cconfig.h
 .cortex-debug*
+# local scratch / IDE / machine-specific config
+.analysis/
+.vs/
+sysconfig.toml
 
 src/lib/dronecan/dsdlc_generated/*
 **/cubemx/**
