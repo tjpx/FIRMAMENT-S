@@ -1,4 +1,4 @@
-﻿# FMT acro 控制环工作管理
+# FMT acro 控制环工作管理
 
 > 本文件是工作内容的管理入口：目标、范围、进度、设计决策、验证记录、变更日志。
 > 分析报告见同目录 [FMT_vs_Betaflight_acro_report.md](FMT_vs_Betaflight_acro_report.md)。
@@ -33,9 +33,15 @@ D 项改纯陀螺导数、动态低通/陷波/RPM 滤波、anti-gravity、iterm 
 | 4 | P0-4 status=2 怠速 1150 µs 参数化 | ⏸ 模型侧 | 生成代码 `Controller.c:2430` |
 | 5 | **模型侧：BF 式 airmode（QuadX）** | ✅ 已实现（手改生成代码） | 最小集体平移、差动按 range 归一化、`MC_AIRMODE` 门控 |
 | 6 | **BF 式电机怠速** | ✅ 已实现（参数化） | `MC_MOTOR_IDLE`，默认 1055 µs（≈BF 5.5%） |
-| 7 | P1 调参（P/I/D 与限幅） | ⬜ 待做 | 实飞 P=0.10 仍有 5.8 Hz 滚转极限环，建议 P→0.05~0.06 |
+| 7 | P1 调参（P/I/D 与限幅） | 🟡 进行中 | 当前 P=0.07/I=0.04/D=0.003(roll)/0.005(pitch)，D 限幅 ±0.5；振幅已从 ±15 降到 ±2~3 rad/s，但 10.18 Hz 极限环仍在，底部截断 89%（见 [logs](logs/README.md)） |
 | 8 | P1.5 日志增强 | ⬜ 待做 | Control 总线加 `rate_cmd/rate_est/torque/corr/scale` |
-| 9 | P2 模型侧其余项 | ⬜ 待做 | D 对象、动态滤波/陷波、iterm relax 等 |
+| 9 | P2 模型侧其余项 | ⬜ 待做 | D 对象（纯陀螺导数）、动态滤波/陷波、iterm relax 等 |
+
+### 2.1 飞行日志
+
+用户提供的全部日志已归档到 [logs/README.md](logs/README.md)（原始 bin + sha256 + 参数 + 飞行概况 + 关键发现），
+分析脚本在 [tools/](tools/)。按参数迭代的趋势：P 0.15→0.10→0.07 与 D 限幅 ±0.2→±0.5 都在缩小振幅，
+但 D 饱和/电机底部截断造成的 8~10 Hz 非线性极限环仍未消除。
 
 ## 3. 设计（已实现）
 
@@ -102,6 +108,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-08 | P0-1/P0-2 参数化兜底落地；分析报告归档 |
 | 2026-12-09 | 修复 README 编码损坏 |
 | 2026-12-09 | 移除油门停桨逻辑（停桨只由 disarm 决定）；新增 BF 式怠速 `MC_MOTOR_IDLE`；QuadX 混控改为 BF legacy airmode（`MC_AIRMODE`） |
+| 2026-12-09 | 归档全部飞行日志（`logs/`，5 份，含 sha256/参数/发现）与分析脚本（`tools/`）；新增 mlog4 分析（D 限幅 ±0.5、D=0.003，10.18 Hz 极限环，89% 底部截断，pitch 尖峰待查） |
 
 ## 6. 关键决策
 
@@ -116,6 +123,8 @@ if MC_SAFE_COL_LIMIT_EN:
 ## 7. 参考
 
 - 分析报告：[FMT_vs_Betaflight_acro_report.md](FMT_vs_Betaflight_acro_report.md)
-- 事故日志解析：`.analysis/mlog2_out/`（`mlog1 (1).bin`）、`.analysis/mlog3_out/`（P=0.10 实飞）
+- 飞行日志归档：[logs/README.md](logs/README.md)（原始 bin + sha256 + 参数 + 发现）
+- 分析脚本：[tools/](tools/)（`dump_mlog.py`、`mlog_generic.py`、`osc_analyze.py`）
+- 事故日志解析：`.analysis/mlog2_out/`（`mlog1 (1).bin`）、`.analysis/mlog3_out/`、`.analysis/mlog10_out/`、`.analysis/mlog4_out/`
 - 验证脚本：`mixer_test.py`、`guard_test.py`
 - Betaflight 对照源码：`G:\fmt\betaflight`（commit `e0609b0`）
