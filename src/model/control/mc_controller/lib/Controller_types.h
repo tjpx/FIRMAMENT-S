@@ -284,6 +284,7 @@ typedef struct {
   real32_T MC_RATE_XY_LIM;
   real32_T MC_RATE_Z_LIM;
   real32_T MC_HOVER_THRO;
+  uint8_T MC_AIRMODE;
 } struct_YUVwBtBTzwKJDzRziwWpiH;
 
 #endif

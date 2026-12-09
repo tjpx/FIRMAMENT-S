@@ -69,15 +69,21 @@ static param_t __param_list[] = {
     PARAM_FLOAT(MC_RATE_XY_LIM, PI / 2),
     PARAM_FLOAT(MC_RATE_Z_LIM, PI),
     PARAM_FLOAT(MC_HOVER_THRO, 0.5),
-    /* P0 safety switches (runtime, no model regeneration needed) */
+    /* P0 safety switch (runtime, no model regeneration needed) */
     PARAM_UINT8(MC_SAFE_COL_LIMIT_EN, 1),
-    PARAM_UINT8(MC_SAFE_MOTOR_STOP_EN, 1),
+    /* Air-mode: 1 = Betaflight-like minimal collective shift (authority
+     * first), 0 = differential scaling below half throttle (thrust first) */
+    PARAM_UINT8(MC_AIRMODE, 1),
+    /* BF-like motor idle while armed (us). Disarm is the only way to stop the
+     * motors; set to 1000 to force a hard stop at zero throttle. */
+    PARAM_UINT16(MC_MOTOR_IDLE, 1055),
 };
 PARAM_GROUP_DEFINE(CONTROL, __param_list);
 
-/* P0 safety switches, linked to the CONTROL params in init_parameter() */
+/* P0 safety switch, linked to the CONTROL param in init_parameter() */
 static uint8_t mc_safe_col_limit_en = 1;
-static uint8_t mc_safe_motor_stop_en = 1;
+/* Motor idle floor in flight (us), linked to MC_MOTOR_IDLE */
+static uint16_t mc_motor_idle = 1055;
 
 /* define log data */
 static mlog_elem_t Control_Out_Elems[] = {
@@ -153,34 +159,35 @@ static void init_parameter(void)
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_RATE_Z_LIM), &CONTROL_PARAM.MC_RATE_Z_LIM));
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_HOVER_THRO), &CONTROL_PARAM.MC_HOVER_THRO));
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_SAFE_COL_LIMIT_EN), &mc_safe_col_limit_en));
-    FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_SAFE_MOTOR_STOP_EN), &mc_safe_motor_stop_en));
+    FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_AIRMODE), &CONTROL_PARAM.MC_AIRMODE));
+    FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_MOTOR_IDLE), &mc_motor_idle));
 }
 
 /* ---------------------------------------------------------------------------
  * P0: manual-mode collective thrust safety guard
  *
- * The generated Control_Allocation boosts the collective throttle by up to
- * +0.2 whenever torque demands saturate the motors (Controller.c:4356-4447).
- * That logic has no gating and breaks the "throttle stick == thrust" contract
- * in manual modes, which is what makes the aircraft rocket climb at low
- * throttle once the rate loop oscillates.
+ * The Control_Allocation used to boost the collective throttle without any
+ * gating (crude +/-0.2 corr with a 10%/90% dead-band).  It is now modelled on
+ * Betaflight legacy airmode (minimal collective shift), but while the rate
+ * loop is still being tuned this firmware-side guard keeps the "throttle
+ * stick == thrust" contract in manual modes.
  *
  * This guard runs after Controller_step() and enforces:
  *   1) MC_SAFE_COL_LIMIT_EN=1, manual attitude modes (ctrl_mode <= 3) while
  *      armed/running (status == 3): mean(motor[0..3]) must not exceed
  *      FMS_Out.throttle_cmd. The differential is shifted/scaled down so the
  *      mean equals the command exactly while keeping the torque direction and
- *      fitting the 1000..2000us range;
- *   2) MC_SAFE_MOTOR_STOP_EN=1, throttle fully down (<= 1005us): all four
- *      motors are forced to 1000us, so the mixer shift can never keep the
- *      props spinning at zero stick.
+ *      fitting the 1000..2000us range.
  *
- * Both switches are runtime CONTROL params (default enabled), so they can be
- * changed with "param set CONTROL MC_SAFE_xxx 0" without a rebuild.
+ * Motor stop is NOT handled here: only disarm (status == 1) stops the motors,
+ * as commanded by the pilot's arm channel.  A zero throttle stick keeps the
+ * motors at idle/low output, exactly like Betaflight.
+ *
+ * The switch is a runtime CONTROL param (default enabled) and can be changed
+ * with "param set CONTROL MC_SAFE_COL_LIMIT_EN 0" without a rebuild.
  * ------------------------------------------------------------------------- */
 #define MC_MOTOR_PWM_MIN               1000.0f
 #define MC_MOTOR_PWM_MAX               2000.0f
-#define MC_MOTOR_ZERO_STOP_THR         1005.0f
 
 static void manual_throttle_guard(void)
 {
@@ -203,64 +210,69 @@ static void manual_throttle_guard(void)
         thr_cmd = MC_MOTOR_PWM_MAX;
     }
 
-    if (mc_safe_motor_stop_en && thr_cmd <= MC_MOTOR_ZERO_STOP_THR) {
-        /* Throttle fully down: hard motor stop. */
+    if (mc_safe_col_limit_en) {
+        m[0] = (float)out->actuator_cmd[0];
+        m[1] = (float)out->actuator_cmd[1];
+        m[2] = (float)out->actuator_cmd[2];
+        m[3] = (float)out->actuator_cmd[3];
+        mean = (m[0] + m[1] + m[2] + m[3]) * 0.25f;
+
+        /* Only clamp the "collective thrust raised" direction; lower thrust
+         * than commanded is the safe transient direction. */
+        if (mean > thr_cmd) {
+            up = 0.0f;
+            dn = 0.0f;
+            for (i = 0; i < 4; i++) {
+                float d = m[i] - mean;
+                if (d > up) {
+                    up = d;
+                }
+                if (-d > dn) {
+                    dn = -d;
+                }
+            }
+
+            /* Scale the differential so that thr_cmd +/- diff stays within
+             * [1000, 2000]; with this k the mean is exactly thr_cmd. */
+            k = 1.0f;
+            if (up > MC_MOTOR_PWM_MAX - thr_cmd) {
+                k = (MC_MOTOR_PWM_MAX - thr_cmd) / up;
+            }
+            if (dn > thr_cmd - MC_MOTOR_PWM_MIN) {
+                float k2 = (thr_cmd - MC_MOTOR_PWM_MIN) / dn;
+                if (k2 < k) {
+                    k = k2;
+                }
+            }
+
+            for (i = 0; i < 4; i++) {
+                float v = thr_cmd + (m[i] - mean) * k;
+                if (v < MC_MOTOR_PWM_MIN) {
+                    v = MC_MOTOR_PWM_MIN;
+                }
+                if (v > MC_MOTOR_PWM_MAX) {
+                    v = MC_MOTOR_PWM_MAX;
+                }
+                out->actuator_cmd[i] = (uint16_t)(v + 0.5f);
+            }
+        }
+    }
+
+    /* BF-like idle floor while armed in manual modes: only disarm stops the
+     * motors, a zero throttle stick keeps them spinning at MC_MOTOR_IDLE
+     * (default 1055us ~= BF motor_idle 5.5%). */
+    {
+        uint16_t idle = mc_motor_idle;
+        if (idle < 1000) {
+            idle = 1000;
+        } else if (idle > 2000) {
+            idle = 2000;
+        }
         for (i = 0; i < 4; i++) {
-            out->actuator_cmd[i] = 1000;
+            if (out->actuator_cmd[i] < idle) {
+                out->actuator_cmd[i] = idle;
+            }
         }
-        return;
-    }
-
-    if (!mc_safe_col_limit_en) {
-        return;
-    }
-
-    m[0] = (float)out->actuator_cmd[0];
-    m[1] = (float)out->actuator_cmd[1];
-    m[2] = (float)out->actuator_cmd[2];
-    m[3] = (float)out->actuator_cmd[3];
-    mean = (m[0] + m[1] + m[2] + m[3]) * 0.25f;
-
-    /* Only clamp the "collective thrust raised" direction; lower thrust than
-     * commanded is the safe transient direction and is left untouched. */
-    if (mean <= thr_cmd) {
-        return;
-    }
-
-    up = 0.0f;
-    dn = 0.0f;
-    for (i = 0; i < 4; i++) {
-        float d = m[i] - mean;
-        if (d > up) {
-            up = d;
-        }
-        if (-d > dn) {
-            dn = -d;
-        }
-    }
-
-    /* Scale the differential so that thr_cmd +/- diff stays within
-     * [1000, 2000]; with this k the mean of the result is exactly thr_cmd. */
-    k = 1.0f;
-    if (up > MC_MOTOR_PWM_MAX - thr_cmd) {
-        k = (MC_MOTOR_PWM_MAX - thr_cmd) / up;
-    }
-    if (dn > thr_cmd - MC_MOTOR_PWM_MIN) {
-        float k2 = (thr_cmd - MC_MOTOR_PWM_MIN) / dn;
-        if (k2 < k) {
-            k = k2;
-        }
-    }
-
-    for (i = 0; i < 4; i++) {
-        float v = thr_cmd + (m[i] - mean) * k;
-        if (v < MC_MOTOR_PWM_MIN) {
-            v = MC_MOTOR_PWM_MIN;
-        }
-        if (v > MC_MOTOR_PWM_MAX) {
-            v = MC_MOTOR_PWM_MAX;
-        }
-        out->actuator_cmd[i] = (uint16_t)(v + 0.5f);
     }
 }
 
@@ -277,7 +289,7 @@ void control_interface_step(uint32_t timestamp)
     Controller_step();
 
     /* P0 hotfix: keep manual-mode collective thrust <= pilot throttle command
-     * and hard-stop motors at zero throttle (see manual_throttle_guard). */
+     * (see manual_throttle_guard).  Motor stop is left to disarm only. */
     manual_throttle_guard();
 
     mcn_publish(MCN_HUB(control_output), &Controller_Y.Control_Out);

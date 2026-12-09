@@ -5,101 +5,117 @@
 
 ## 1. 目标与范围
 
-**目标**：在不修改 Simulink 模型（`G:\fmt\FMT-Model`）的前提下，用固件层 P0 兜底消除"低油门冲天"的直接原因
-（混控集体油门偏移），并按证据链推进后续修复。
+**目标**：把 FMT 的手动模式混控/airmode 行为改成 Betaflight 式语义，消除"低油门冲天"，
+并保留固件层安全兜底；随后按证据链推进速率环调参与滤波。
 
 **范围**：
-- 只改 `src/model/control/mc_controller/control_interface.c`（胶水层：参数表 + 守卫函数 + 调用点）
-- 不动 `Controller.c` / `FMS.c` 生成代码，不动模型工程
-- 保护只对**手动姿态模式**（`ctrl_mode <= 3`：Manual/Stabilize/Acro）且**已解锁活动**（`status == 3`）生效
+- `src/model/control/mc_controller/lib/Controller.c`：**手改生成的 QuadX 控制分配块**
+  （仅 `AIRFRAME==1`），替换为 BF legacy airmode 算法（最小集体平移 + 差动归一化）
+- `src/model/control/mc_controller/lib/Controller_types.h` / `Controller.c`：`CONTROL_PARAM`
+  新增 `MC_AIRMODE` 字段
+- `src/model/control/mc_controller/control_interface.c`：参数、守卫、怠速地板
+- 保护只对**手动姿态模式**（`ctrl_mode <= 3`）且**已解锁活动**（`status == 3`）生效
 
-**非目标**（需要模型侧，见分析报告 §6 P0.5）：
-airmode 语义重做（`MC_AIRMODE` 门控）、D 项改纯陀螺导数、动态低通/陷波/RPM 滤波、anti-gravity、
-iterm relax、TPA、RC smoothing/expo 曲线。
+**非目标**（仍需模型侧/后续工作）：
+D 项改纯陀螺导数、动态低通/陷波/RPM 滤波、anti-gravity、iterm relax、TPA、RC smoothing/expo 曲线。
+
+> ⚠️ 生成代码是**手改的**：Simulink 模型 `G:\fmt\FMT-Model` 里应做同样修改，重新生成后覆盖本文件。
+> 手改位置有 `PATCH (hand-edit)` 注释标注。
 
 ## 2. 状态总表
 
 | # | 工作项 | 状态 | 说明 |
 |---|---|---|---|
 | 0 | 对比分析 + 事故分析 | ✅ 完成 | [FMT_vs_Betaflight_acro_report.md](FMT_vs_Betaflight_acro_report.md) |
-| 1 | **P0-1 手动模式集体推力钳制** | ✅ 已实现（参数化） | `MC_SAFE_COL_LIMIT_EN`，默认 1 |
-| 2 | **P0-2 油门到底强制停桨** | ✅ 已实现（参数化） | `MC_SAFE_MOTOR_STOP_EN`，默认 1 |
-| 3 | P0-3 runaway 自动 disarm | ⏸ 暂缓 | FMS 无固件侧 disarm 接口；速率阈值易误触发（acro 翻滚 20~40 rad/s）；需 BF 组合条件 + 台架验证 |
-| 4 | P0-4 status=2 怠速 1150 µs 参数化 | ⏸ 模型侧 | 生成代码 `Controller.c:2430`，需改 Simulink |
-| 5 | P1 调参（P/I/D 与限幅） | ⬜ 待做 | 建议 P 0.15→0.06~0.08、I→0.03~0.05、限幅 ±0.1；台架扫频 |
-| 6 | P1.5 日志增强 | ⬜ 待做 | Control 总线加 `rate_cmd/rate_est/torque/corr/scale`，Control_Out 提高日志率 |
-| 7 | P2 模型侧根治 | ⬜ 待做 | airmode 语义、D 对象、动态滤波/陷波、iterm relax 等 |
+| 1 | P0-1 手动模式集体推力钳制 | ✅ 已实现（参数化） | `MC_SAFE_COL_LIMIT_EN`，默认 1；安全兜底 |
+| 2 | ~~P0-2 油门到底强制停桨~~ | ❌ 已移除 | 设计错误：停桨只应由 disarm 决定；改为怠速地板 `MC_MOTOR_IDLE` |
+| 3 | P0-3 runaway 自动 disarm | ⏸ 暂缓 | FMS 无固件侧 disarm 接口；速率阈值易误触发 |
+| 4 | P0-4 status=2 怠速 1150 µs 参数化 | ⏸ 模型侧 | 生成代码 `Controller.c:2430` |
+| 5 | **模型侧：BF 式 airmode（QuadX）** | ✅ 已实现（手改生成代码） | 最小集体平移、差动按 range 归一化、`MC_AIRMODE` 门控 |
+| 6 | **BF 式电机怠速** | ✅ 已实现（参数化） | `MC_MOTOR_IDLE`，默认 1055 µs（≈BF 5.5%） |
+| 7 | P1 调参（P/I/D 与限幅） | ⬜ 待做 | 实飞 P=0.10 仍有 5.8 Hz 滚转极限环，建议 P→0.05~0.06 |
+| 8 | P1.5 日志增强 | ⬜ 待做 | Control 总线加 `rate_cmd/rate_est/torque/corr/scale` |
+| 9 | P2 模型侧其余项 | ⬜ 待做 | D 对象、动态滤波/陷波、iterm relax 等 |
 
-## 3. P0 设计（已实现）
+## 3. 设计（已实现）
 
-### 3.1 参数（CONTROL 组，追加在参数表末尾）
+### 3.1 新参数（CONTROL 组）
 
 | 参数 | 类型 | 默认 | 含义 |
 |---|---|---|---|
-| `MC_SAFE_COL_LIMIT_EN` | uint8 | 1 | 手动模式集体推力 ≤ 油门指令（钳制） |
-| `MC_SAFE_MOTOR_STOP_EN` | uint8 | 1 | 油门杆到底（≤1005 µs）→ 4 路 1000 µs 停桨 |
+| `MC_SAFE_COL_LIMIT_EN` | uint8 | 1 | 手动模式集体推力 ≤ 油门指令（安全兜底） |
+| `MC_AIRMODE` | uint8 | 1 | 1 = BF 式最小集体平移（权限优先）；0 = 低油门差动降权（推力优先） |
+| `MC_MOTOR_IDLE` | uint16 | 1055 | 解锁状态下电机怠速下限（µs）；1000 = 允许零油门停桨 |
 
-- 参数按名字管理（`param_get_by_full_name`），追加不影响已有参数索引；
-- 运行时生效：`param set CONTROL MC_SAFE_COL_LIMIT_EN 0` / `param load` 都会同步到守卫变量
-  （`param_set_val` 同步 linked var，`param_link_variable` 关联时即拷值）；
-- 固件中已确认参数名可见（strings 检查通过）。
+- 参数按名字管理，运行时 `param set` / `param load` 即时生效，`param save` 固化；
+- 固件中已确认参数名可见（strings 检查）。
 
-### 3.2 逻辑（`control_interface.c` → `manual_throttle_guard()`）
+### 3.2 混控算法（Controller.c QuadX 块，BF legacy airmode）
 
 ```
-在 Controller_step() 之后、mcn_publish() 之前执行：
-
-if ctrl_mode > 3 或 status != 3        -> 跳过（高度/位置模式与未解锁不干预）
-thr_cmd = clamp(FMS_Out.throttle_cmd, 1000, 2000)
-
-if MC_SAFE_MOTOR_STOP_EN && thr_cmd <= 1005:
-    4 路电机 = 1000us，返回                      # 油门到底硬停桨
-
-if !MC_SAFE_COL_LIMIT_EN: 返回
-
-mean = mean(motor[0..3])
-if mean <= thr_cmd: 返回                          # 低于指令是安全方向，不动
-
-k = min(1, (2000 - thr_cmd)/up, (thr_cmd - 1000)/dn)
-motor[i] = thr_cmd + (m[i] - mean) * k           # 均值精确 = 指令，差动等比缩放
+d_i      = roll*pq_i + pitch*pq_(i+4) + yaw*r_i          # 差动（零均值）
+range    = max(d) - min(d)
+trans    = MC_AIRMODE ? 1 : clamp(0.5 + throttle, 0.5, 1)  # BF scaleAirmodeTransition
+norm     = (range > 1) ? trans/range : trans
+throttle = clamp(throttle, -min(d)*norm, 1 - max(d)*norm)  # 最小必要平移
+motor_i  = clamp(throttle + d_i*norm, 0, 1)
 ```
 
-### 3.3 事故数据行为示例
+对比原生成逻辑：去掉 [0.1,0.9] 死区、去掉 ±0.2 硬限幅、去掉 scale≥0.5 的差动缩水、
+去掉 R_Remix，yaw 与 roll/pitch 一起进入差动。
 
-| 场景 | 输入 | 输出 | 均值 |
+### 3.3 固件守卫（control_interface.c）
+
+```
+仅在 ctrl_mode <= 3 且 status == 3 时：
+
+if MC_SAFE_COL_LIMIT_EN:
+    mean(motor) > throttle_cmd 时，差动按 k 缩放，均值精确钳到指令
+
+电机怠速地板（始终生效）：
+    motor_i = max(motor_i, MC_MOTOR_IDLE)    # 只有 disarm 会回到 1000
+```
+
+### 3.4 行为示例（normalized，测试见 mixer_test.py）
+
+| 场景 | 输入 | BF 混控输出 | 说明 |
 |---|---|---|---|
-| 事故瞬间（t=40.00） | `[1881,1100,1181,1398]`，thr=1190 | `[1512,1000,1053,1195]` | 1190（未加守卫 1390） |
-| 油门到底 | `[1099,1406,1000,1363]`，thr=1000 | `[1000,1000,1000,1000]` | 1000 |
-| 均值低于指令 | `[1100,1150,1120,1180]`，thr=1300 | 不变 | 1137.5 |
+| 无差动 | thr=0.5 | [0.5,0.5,0.5,0.5] | 不动 |
+| airmode=1，低油门大差动 | thr=0.2, d=±0.9 | [1.0,0,1.0,0]（throttle→0.5） | 最小平移保权限 |
+| airmode=0，同上 | thr=0.2, d=±0.9 | [0.7,0,0.7,0]（throttle→0.35） | 差动降权 0.7 |
+| 守卫开启（thrust 优先） | 上例输出 | [1400,1055,1400,1055] | 均值=指令，低电机抬到怠速 |
 
 ## 4. 验证记录
 
 | 项 | 结果 |
 |---|---|
-| 编译 | ✅ `scons --vehicle=Multicopter --airframe=1` 通过（text 870,428 B） |
-| 参数进固件 | ✅ `MC_SAFE_COL_LIMIT_EN` / `MC_SAFE_MOTOR_STOP_EN` 字符串存在 |
-| 守卫数学性质 | ✅ `guard_test.py` 8 项全过（钳制/停桨/不干预/模式跳过/极端值） |
-| 台架复测 | ⬜ 待做：油门到底停桨；满杆打舵 1 s 不触发 corr；均值 = 指令（±5 µs） |
-| 实飞验证 | ⬜ 待做：低油门 10~20% 悬停/降落无未指令爬升 |
+| 编译 | ✅ `scons --vehicle=Multicopter --airframe=1` 通过（text 869,764 B） |
+| 参数进固件 | ✅ `MC_AIRMODE` / `MC_MOTOR_IDLE` 存在；`MC_SAFE_MOTOR_STOP_EN` 已不存在 |
+| 混控/守卫性质测试 | ✅ `mixer_test.py` 10 项全过（BF 算法 5 项 + 守卫/怠速 5 项） |
+| 台架复测 | ⬜ 待做：零油门电机停在怠速；打舵后均值 = 指令；disarm 停桨 |
+| 实飞验证 | ⬜ 待做：低油门起降无未指令爬升；滚转振荡消失（需配合 P 降低） |
 
 ## 5. 变更日志
 
 | 日期 | 内容 |
 |---|---|
-| 2026-12-08 | P0-1/P0-2 参数化兜底落地（本次提交）；分析报告归档到本目录 |
-| 2026-12-09 | 修复 README 编码损坏，工作文档统一为 UTF-8 with BOM |
+| 2026-12-08 | P0-1/P0-2 参数化兜底落地；分析报告归档 |
+| 2026-12-09 | 修复 README 编码损坏 |
+| 2026-12-09 | 移除油门停桨逻辑（停桨只由 disarm 决定）；新增 BF 式怠速 `MC_MOTOR_IDLE`；QuadX 混控改为 BF legacy airmode（`MC_AIRMODE`） |
 
 ## 6. 关键决策
 
-1. **用 param 而非编译开关**：可在线调整/保存、可复用；且不需要链接到生成代码的 `CONTROL_PARAM` 结构体。
-2. **runaway 自动 disarm 暂缓**：FMS 无固件层 disarm API；且"角速率 > 阈值"在 acro 下会误触发，
-   BF 的判据（motor mix range + pidSum 饱和 + setpoint 低）需要更多状态量，留待模型侧或单独设计。
-3. **status=2 怠速（1150 µs）不动**：位于生成代码，需模型改参数。
-4. **保护只覆盖手动模式**：altctl/posctl 的油门由垂直速度环生成，不能简单钳到杆量。
+1. **停桨只由 arm 通道（disarm）决定**：删除了"油门到底强制停桨"分支，改为 `MC_MOTOR_IDLE`
+   怠速地板；油门 0% 时电机保持 1055 µs 旋转（BF 语义），只有 disarm 回到 1000。
+2. **用 param 而非编译开关**：可在线调整/保存；不需要改模型结构体（`MC_MOTOR_IDLE` 链接到固件静态变量）。
+3. **手改生成代码**：`Controller.c` 的 QuadX 块已按 BF legacy airmode 重写；Simulink 模型需同步修改后重新生成。
+4. **守卫与 airmode 的关系**：`MC_SAFE_COL_LIMIT_EN=1`（默认）时推力优先，airmode 的集体平移被钳回指令；
+   调好速率环后设 0，即得到完整 BF 式 airmode（权限优先、平移幅度最小）。
+5. **runaway 自动 disarm 暂缓**：FMS 无固件层 disarm API；且"角速率 > 阈值"在 acro 下会误触发。
 
 ## 7. 参考
 
 - 分析报告：[FMT_vs_Betaflight_acro_report.md](FMT_vs_Betaflight_acro_report.md)
-- 事故日志解析：`.analysis/mlog2_out/`（新日志 `mlog1 (1).bin`）、`.analysis/incident_report.md`（旧日志）
-- 验证脚本：`guard_test.py`
+- 事故日志解析：`.analysis/mlog2_out/`（`mlog1 (1).bin`）、`.analysis/mlog3_out/`（P=0.10 实飞）
+- 验证脚本：`mixer_test.py`、`guard_test.py`
 - Betaflight 对照源码：`G:\fmt\betaflight`（commit `e0609b0`）

@@ -69,7 +69,8 @@ struct_YUVwBtBTzwKJDzRziwWpiH CONTROL_PARAM = {
   0.2F,
   1.57079637F,
   3.14159274F,
-  0.5F
+  0.5F,
+  1U
 } ;                                    /* Variable: CONTROL_PARAM
                                         * Referenced by:
                                         *   '<S109>/hover_throttle'
@@ -4322,233 +4323,83 @@ void Controller_step(void)
     }
 
     /* End of Saturate: '<S14>/Saturation1' */
-    for (i_e = 0; i_e < 4; i_e++) {
-      /* Product: '<S50>/Multiply' */
-      rtb_Divide1_n = Controller_ConstB.Quadcopter_x.pq_column[i_e + 4] *
-        rtb_Saturation1_m_idx_1_e + Controller_ConstB.Quadcopter_x.pq_column[i_e]
-        * rtb_Saturation1_m_idx_0_e;
-
-      /* Sum: '<S50>/Sum' */
-      rtb_floating_yaw_e[i_e] = rtb_Divide1_n + rtb_new_throttle_e;
-
-      /* Product: '<S50>/Multiply' */
-      rtb_Multiply2_ju[i_e] = rtb_Divide1_n;
-    }
-
-    /* MinMax: '<S50>/Max' */
-    rtb_Saturation1_m_idx_0_e = fmaxf(fmaxf(fmaxf(rtb_floating_yaw_e[0],
-      rtb_floating_yaw_e[1]), rtb_floating_yaw_e[2]), rtb_floating_yaw_e[3]);
-
-    /* MinMax: '<S50>/Max1' */
-    rtb_Saturation1_m_idx_1_e = fminf(fminf(fminf(rtb_floating_yaw_e[0],
-      rtb_floating_yaw_e[1]), rtb_floating_yaw_e[2]), rtb_floating_yaw_e[3]);
-
-    /* Switch: '<S53>/Switch' incorporates:
-     *  Constant: '<S50>/Constant'
-     *  Constant: '<S50>/Constant1'
-     *  Constant: '<S53>/Constant2'
-     *  Logic: '<S53>/Logical Operator'
-     *  MinMax: '<S50>/Max'
-     *  MinMax: '<S50>/Max1'
-     *  RelationalOperator: '<S53>/Relational Operator'
-     *  RelationalOperator: '<S53>/Relational Operator1'
-     */
-    if ((rtb_Saturation1_m_idx_0_e > 0.9F) || (rtb_Saturation1_m_idx_1_e < 0.1F))
+    /* ------------------------------------------------------------------
+     * PATCH (hand-edit): Betaflight-like airmode control allocation.
+     *
+     * Replaces the generated corr/scale/R_Remix logic (fixed +/-0.2
+     * collective shift with a 10%/90% dead-band) with Betaflight legacy
+     * airmode semantics (src/main/flight/mixer.c applyMixerAdjustment):
+     *   d_i      = roll*pq_i + pitch*pq_(i+4) + yaw*r_i
+     *   range    = max(d) - min(d)
+     *   trans    = MC_AIRMODE ? 1 : clamp(0.5 + throttle, 0.5, 1)
+     *   norm     = (range > 1) ? trans/range : trans
+     *   throttle = clamp(throttle, -min(d)*norm, 1 - max(d)*norm)
+     *   motor_i  = clamp(throttle + d_i*norm, 0, 1)
+     *
+     * MC_AIRMODE=1: minimal collective shift (attitude authority first).
+     * MC_AIRMODE=0: differential scaled down below half throttle (thrust
+     * first).  NOTE: regenerate the Simulink model instead of hand-editing
+     * this file once the model change is available.
+     * ------------------------------------------------------------------ */
     {
-      /* Switch: '<S53>/Switch1' incorporates:
-       *  Gain: '<S53>/Gain'
-       *  RelationalOperator: '<S53>/Relational Operator2'
-       *  RelationalOperator: '<S53>/Relational Operator3'
-       *  Sum: '<S53>/Add'
-       *  Sum: '<S53>/Subtract'
-       *  Sum: '<S53>/Subtract2'
-       *  Sum: '<S53>/Subtract3'
-       *  Switch: '<S53>/Switch2'
-       */
-      if (rtb_Saturation1_m_idx_0_e - rtb_Saturation1_m_idx_1_e >
-          Controller_ConstB.Quadcopter_x.Subtract1) {
-        rtb_Divide1_n = ((0.9F - rtb_Saturation1_m_idx_0_e) + (0.1F -
-          rtb_Saturation1_m_idx_1_e)) * 0.5F;
-      } else if (rtb_Saturation1_m_idx_0_e > 0.9F) {
-        /* Switch: '<S53>/Switch2' incorporates:
-         *  Sum: '<S53>/Subtract4'
-         */
-        rtb_Divide1_n = 0.9F - rtb_Saturation1_m_idx_0_e;
+      real32_T bf_d[4];
+      real32_T bf_hmax = 0.0F;
+      real32_T bf_hmin = 0.0F;
+      real32_T bf_range;
+      real32_T bf_norm;
+      real32_T bf_trans;
+      real32_T bf_tmin;
+      real32_T bf_tmax;
+
+      for (i_e = 0; i_e < 4; i_e++) {
+        bf_d[i_e] = Controller_ConstB.Quadcopter_x.r_column[i_e] *
+          rtb_Saturation1_m_idx_2_e + (Controller_ConstB.Quadcopter_x.pq_column[i_e + 4] *
+          rtb_Saturation1_m_idx_1_e + Controller_ConstB.Quadcopter_x.pq_column[i_e] *
+          rtb_Saturation1_m_idx_0_e);
+        if (bf_d[i_e] > bf_hmax) {
+          bf_hmax = bf_d[i_e];
+        }
+        if (bf_d[i_e] < bf_hmin) {
+          bf_hmin = bf_d[i_e];
+        }
+      }
+      bf_range = bf_hmax - bf_hmin;
+
+      if ((CONTROL_PARAM.MC_AIRMODE != 0U) || (rtb_new_throttle_e >= 0.5F)) {
+        bf_trans = 1.0F;
+      } else if (rtb_new_throttle_e <= 0.0F) {
+        bf_trans = 0.5F;
       } else {
-        /* Switch: '<S53>/Switch2' incorporates:
-         *  Sum: '<S53>/Subtract5'
-         */
-        rtb_Divide1_n = 0.1F - rtb_Saturation1_m_idx_1_e;
+        bf_trans = 0.5F + rtb_new_throttle_e;
       }
 
-      /* End of Switch: '<S53>/Switch1' */
-    } else {
-      rtb_Divide1_n = 0.0F;
-    }
+      if (bf_range > 1.0F) {
+        bf_norm = bf_trans / bf_range;
+      } else {
+        bf_norm = bf_trans;
+      }
 
-    /* End of Switch: '<S53>/Switch' */
+      bf_tmin = -bf_hmin * bf_norm;
+      bf_tmax = 1.0F - bf_hmax * bf_norm;
+      if (bf_tmin > bf_tmax) {
+        rtb_new_throttle_e = (bf_tmin + bf_tmax) * 0.5F;
+      } else if (rtb_new_throttle_e < bf_tmin) {
+        rtb_new_throttle_e = bf_tmin;
+      } else if (rtb_new_throttle_e > bf_tmax) {
+        rtb_new_throttle_e = bf_tmax;
+      }
 
-    /* Saturate: '<S53>/Saturation' */
-    if (rtb_Divide1_n > 0.2F) {
-      rtb_Divide1_n = 0.2F;
-    } else {
-      if (rtb_Divide1_n < -0.2F) {
-        rtb_Divide1_n = -0.2F;
+      for (i_e = 0; i_e < 4; i_e++) {
+        rtb_Divide1_n = bf_d[i_e] * bf_norm + rtb_new_throttle_e;
+        if (rtb_Divide1_n > 1.0F) {
+          rtb_Divide1_n = 1.0F;
+        } else if (rtb_Divide1_n < 0.0F) {
+          rtb_Divide1_n = 0.0F;
+        }
+        rtb_floating_yaw_e[i_e] = rtb_Divide1_n;
+        rtb_Multiply2_ju[i_e] = 0.0F;
       }
     }
-
-    /* End of Saturate: '<S53>/Saturation' */
-
-    /* Sum: '<S50>/Sum1' incorporates:
-     *  Sum: '<S53>/Add3'
-     */
-    u0_tmp_e = rtb_Divide1_n + rtb_new_throttle_e;
-
-    /* Saturate: '<S50>/Saturation3' incorporates:
-     *  Sum: '<S50>/Sum1'
-     */
-    if (u0_tmp_e > 1.0F) {
-      rtb_new_throttle_e = 1.0F;
-    } else if (u0_tmp_e < 0.0F) {
-      rtb_new_throttle_e = 0.0F;
-    } else {
-      rtb_new_throttle_e = u0_tmp_e;
-    }
-
-    /* End of Saturate: '<S50>/Saturation3' */
-
-    /* MinMax: '<S53>/Min' incorporates:
-     *  Constant: '<S50>/Constant'
-     *  Constant: '<S50>/Constant1'
-     *  MinMax: '<S50>/Max'
-     *  MinMax: '<S50>/Max1'
-     *  Product: '<S53>/Divide'
-     *  Product: '<S53>/Divide1'
-     *  Sum: '<S53>/Add1'
-     *  Sum: '<S53>/Add2'
-     *  Sum: '<S53>/Subtract6'
-     *  Sum: '<S53>/Subtract7'
-     *  Sum: '<S53>/Subtract8'
-     *  Sum: '<S53>/Subtract9'
-     */
-    rtb_Saturation1_m_idx_1_e = fminf((0.9F - u0_tmp_e) /
-      ((rtb_Saturation1_m_idx_0_e + rtb_Divide1_n) - u0_tmp_e), 1.0F / (u0_tmp_e
-      - (rtb_Saturation1_m_idx_1_e + rtb_Divide1_n)) * (u0_tmp_e - 0.1F));
-
-    /* Saturate: '<S53>/Saturation1' */
-    if (rtb_Saturation1_m_idx_1_e > 1.0F) {
-      rtb_Saturation1_m_idx_1_e = 1.0F;
-    } else {
-      if (rtb_Saturation1_m_idx_1_e < 0.5F) {
-        rtb_Saturation1_m_idx_1_e = 0.5F;
-      }
-    }
-
-    /* End of Saturate: '<S53>/Saturation1' */
-
-    /* Sum: '<S50>/Sum2' incorporates:
-     *  Product: '<S50>/Multiply1'
-     */
-    rtb_Saturation1_m_idx_0_e = rtb_Multiply2_ju[0] * rtb_Saturation1_m_idx_1_e
-      + rtb_new_throttle_e;
-
-    /* Saturate: '<S50>/Saturation4' */
-    if (rtb_Saturation1_m_idx_0_e > 1.0F) {
-      rtb_Saturation1_m_idx_0_e = 1.0F;
-    } else {
-      if (rtb_Saturation1_m_idx_0_e < 0.0F) {
-        rtb_Saturation1_m_idx_0_e = 0.0F;
-      }
-    }
-
-    /* Sum: '<S51>/Sum3' incorporates:
-     *  Product: '<S51>/Multiply2'
-     */
-    rtb_Multiply2_ju[0] = Controller_ConstB.Quadcopter_x.r_column[0] *
-      rtb_Saturation1_m_idx_2_e + rtb_Saturation1_m_idx_0_e;
-
-    /* Saturate: '<S50>/Saturation4' */
-    rtb_floating_yaw_e[0] = rtb_Saturation1_m_idx_0_e;
-
-    /* Sum: '<S50>/Sum2' incorporates:
-     *  Product: '<S50>/Multiply1'
-     */
-    rtb_Saturation1_m_idx_0_e = rtb_Multiply2_ju[1] * rtb_Saturation1_m_idx_1_e
-      + rtb_new_throttle_e;
-
-    /* Saturate: '<S50>/Saturation4' */
-    if (rtb_Saturation1_m_idx_0_e > 1.0F) {
-      rtb_Saturation1_m_idx_0_e = 1.0F;
-    } else {
-      if (rtb_Saturation1_m_idx_0_e < 0.0F) {
-        rtb_Saturation1_m_idx_0_e = 0.0F;
-      }
-    }
-
-    /* Sum: '<S51>/Sum3' incorporates:
-     *  Product: '<S51>/Multiply2'
-     */
-    rtb_Multiply2_ju[1] = Controller_ConstB.Quadcopter_x.r_column[1] *
-      rtb_Saturation1_m_idx_2_e + rtb_Saturation1_m_idx_0_e;
-
-    /* Saturate: '<S50>/Saturation4' */
-    rtb_floating_yaw_e[1] = rtb_Saturation1_m_idx_0_e;
-
-    /* Sum: '<S50>/Sum2' incorporates:
-     *  Product: '<S50>/Multiply1'
-     */
-    rtb_Saturation1_m_idx_0_e = rtb_Multiply2_ju[2] * rtb_Saturation1_m_idx_1_e
-      + rtb_new_throttle_e;
-
-    /* Saturate: '<S50>/Saturation4' */
-    if (rtb_Saturation1_m_idx_0_e > 1.0F) {
-      rtb_Saturation1_m_idx_0_e = 1.0F;
-    } else {
-      if (rtb_Saturation1_m_idx_0_e < 0.0F) {
-        rtb_Saturation1_m_idx_0_e = 0.0F;
-      }
-    }
-
-    /* Sum: '<S51>/Sum3' incorporates:
-     *  Product: '<S51>/Multiply2'
-     */
-    rtb_Multiply2_ju[2] = Controller_ConstB.Quadcopter_x.r_column[2] *
-      rtb_Saturation1_m_idx_2_e + rtb_Saturation1_m_idx_0_e;
-
-    /* Saturate: '<S50>/Saturation4' */
-    rtb_floating_yaw_e[2] = rtb_Saturation1_m_idx_0_e;
-
-    /* Sum: '<S50>/Sum2' incorporates:
-     *  Product: '<S50>/Multiply1'
-     */
-    rtb_Saturation1_m_idx_0_e = rtb_Multiply2_ju[3] * rtb_Saturation1_m_idx_1_e
-      + rtb_new_throttle_e;
-
-    /* Saturate: '<S50>/Saturation4' */
-    if (rtb_Saturation1_m_idx_0_e > 1.0F) {
-      rtb_Saturation1_m_idx_0_e = 1.0F;
-    } else {
-      if (rtb_Saturation1_m_idx_0_e < 0.0F) {
-        rtb_Saturation1_m_idx_0_e = 0.0F;
-      }
-    }
-
-    /* Sum: '<S51>/Sum3' incorporates:
-     *  Product: '<S51>/Multiply2'
-     */
-    rtb_Saturation1_m_idx_2_e = Controller_ConstB.Quadcopter_x.r_column[3] *
-      rtb_Saturation1_m_idx_2_e + rtb_Saturation1_m_idx_0_e;
-    rtb_Multiply2_ju[3] = rtb_Saturation1_m_idx_2_e;
-
-    /* Saturate: '<S50>/Saturation4' */
-    rtb_floating_yaw_e[3] = rtb_Saturation1_m_idx_0_e;
-
-    /* MATLAB Function: '<S51>/R_Remix' incorporates:
-     *  Constant: '<S51>/Constant'
-     *  Constant: '<S51>/Constant1'
-     */
-    Controller_R_Remix_k(0.9F, 0.1F, Controller_ConstB.Quadcopter_x.r_column,
-                         rtb_Multiply2_ju, rtb_floating_yaw_e);
 
     /* MultiPortSwitch: '<S52>/Multiport Switch' incorporates:
      *  Inport: '<Root>/FMS_Out'
