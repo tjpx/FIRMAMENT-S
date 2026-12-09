@@ -32,7 +32,8 @@
 - 保护只对**手动姿态模式**（`ctrl_mode <= 3`）且**已解锁活动**（`status == 3`）生效
 
 **非目标**（仍需模型侧/后续工作）：
-D 项改纯陀螺导数、动态低通/陷波/RPM 滤波、anti-gravity、iterm relax、TPA、RC smoothing/expo 曲线。
+动态低通/陷波/RPM 滤波、anti-gravity、iterm relax、RC smoothing/expo 曲线、推力线性化（`MOT_THST_EXPO` 类）。
+（D 项改纯陀螺导数、TPA 已完成，见 §2 状态表。）
 
 > ⚠️ 生成代码是**手改的**：Simulink 模型 `G:\fmt\FMT-Model` 里应做同样修改，重新生成后覆盖本文件。
 > 手改位置有 `PATCH (hand-edit)` 注释标注。
@@ -50,7 +51,7 @@ D 项改纯陀螺导数、动态低通/陷波/RPM 滤波、anti-gravity、iterm 
 | 6 | **BF 式电机怠速** | ✅ 已实现（参数化） | `MC_MOTOR_IDLE`，默认 1055 µs（≈BF 5.5%） |
 | 7 | P1 调参（P/I/D 与限幅） | 🟢 阶段验证有效 | P2a 后（mlogB/C）：**稳定**——安静段 gx RMS 0.09、机动段 ≤0.78（有界，无 7~8 Hz 发散）、disarm 回 1000。当前 P=0.07/I=0.04/D=0.003(roll)/0.004(pitch)。下一步逐步加 P（0.08 → 0.09）并复测 |
 | 8 | P1.5 日志增强 | ⬜ 待做 | Control 总线加 `rate_cmd/rate_est/torque/corr/scale` |
-| 9 | **P2a D 结构：纯陀螺导数 + dterm 滤波** | ✅ 已实现（手改生成代码） | D 改测量值导数 + 60 Hz 双 PT1（`Controller.c` PATCH 注释）；`dterm_test.py` 通过（阶跃不撞 D、D 与 dω/dt 相关 −0.998）；下一步重新调大 D（roll 0.003 / pitch 0.004 起试） |
+| 9 | **P2a D 结构：纯陀螺导数 + dterm 滤波** | ✅ 已实现并验证 | D 改测量值导数 + 60 Hz 双 PT1（`Controller.c` PATCH 注释）；`dterm_test.py` 通过（阶跃不撞 D、D 与 dω/dt 相关 −0.998）；mlogB/C 用 D=0.003/0.004 实测稳定 |
 | 10 | P2b iterm relax / 抗饱和 | ⬜ 待做 | 避免饱和期间 I windup |
 | 11 | **P2c-1 TPA（油门 PID 衰减）** | ✅ 已实现（参数化） | `MC_TPA_RATE` / `MC_TPA_BREAKPOINT`；roll/pitch 的 P/D 在断点以上线性衰减，yaw 不衰减；测试见 `tpa_test.py` |
 | 12 | P2c-2 动态滤波 / 陷波 | ⬜ 待做 | 压 D 噪声、降低 30 Hz 双低通滞后 |
@@ -59,15 +60,35 @@ D 项改纯陀螺导数、动态低通/陷波/RPM 滤波、anti-gravity、iterm 
 ### 2.1 飞行日志
 
 用户提供的全部日志已归档到 [logs/README.md](logs/README.md)（原始 bin + sha256 + 参数 + 飞行概况 + 关键发现），
-分析脚本在 [tools/](tools/)。按参数迭代的趋势：P 0.15→0.10→0.07 与 D 限幅 ±0.2→±0.5 都在缩小振幅，
-但 D 饱和/电机底部截断造成的 8~10 Hz 非线性极限环仍未消除。
+分析脚本在 [tools/](tools/)。参数迭代趋势：P 0.15→0.10→0.07、D 限幅 ±0.2→±0.5、D 结构（P2a）后，
+滚转 7~8 Hz 发散已消除（mlogB/C 稳定）。
 
 ### 2.2 设计原则：限幅不参与调参
 
 为什么 BF/AP/PX4 没有"调限幅"的问题，FMT 为什么有，以及由此修订的优先级，见
 分析报告 [§4.1](FMT_vs_Betaflight_acro_report.md) 与 [§6](FMT_vs_Betaflight_acro_report.md)。核心结论：**限幅应由执行器包络/归一化推导，正常飞行不触顶**；
-FMT 当前"D 限幅 ±0.2↔±0.5"的实验只是在移动极限环工作点，根因是 D 结构（打在误差上）
-与滤波滞后，必须先做 P2a。
+FMT 的"D 限幅 ±0.2↔±0.5"实验只是在移动极限环工作点，根因是 D 结构（打在误差上）
+与滤波滞后——该根因已由 P2a 修复。
+
+### 2.3 计划总览（roadmap）
+
+| 阶段 | 内容 | 状态 | 证据 / 提交 |
+|---|---|---|---|
+| 0 安全兜底 | 集体推力钳制；停桨只由 disarm 决定；怠速地板 | ✅ | `51c613d7` / `5cad532f` |
+| 1 混控重构 | BF 式 airmode（最小集体平移 + 差动归一化）；电机怠速 | ✅ | `5cad532f` |
+| 2 TPA | 高油门 P/D 衰减（`MC_TPA_*`） | ✅ | `734cad63` |
+| 3 D 结构（P2a） | D = 测量值导数 + 60 Hz 双 PT1 | ✅ 飞行验证稳定 | `b6ecce97` / mlogB、C |
+| 4 调参（P1） | P 0.07→0.08→0.09 逐步加；D/TPA 微调；高油门与零油门降落验证 | 🟡 进行中 | 当前 P=0.07/I=0.04/D=0.003(roll)/0.004(pitch) |
+| 5 抗饱和/滤波 | P2b iterm relax；P2c-2 动态滤波/陷波 | ⬜ 待做 | — |
+| 6 限幅重定 | P2d 按台架包络推导 D/I 限幅 | ⬜ 待做 | — |
+| 7 长期可选 | anti-gravity、RC smoothing、推力线性化、runaway 保护、日志总线 P1.5 | ⬜ 待做 | — |
+
+**当前基线参数**：`P=0.07`、`I=0.04`、`D=0.003(roll)/0.004(pitch)`、D 限幅 ±0.5、
+`MC_AIRMODE=1`、`MC_MOTOR_IDLE=1055`、`MC_TPA_RATE=0.8`、`MC_TPA_BREAKPOINT=1280`、
+`MC_SAFE_COL_LIMIT_EN=1`。
+
+**下一动作**：P 0.07→0.08 复测（重点看 7~8 Hz 是否复现），稳定后 0.09；同时做高油门（>1350，验 TPA）
+与零油门降落（验怠速/守卫/停桨）两项飞行验证；每项单独改、留日志。
 
 ## 3. 设计（已实现）
 
