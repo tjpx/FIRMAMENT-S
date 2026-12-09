@@ -49,7 +49,7 @@
 | 4 | P0-4 status=2 怠速 1150 µs 参数化 | ⏸ 模型侧 | 生成代码 `Controller.c:2430` |
 | 5 | **模型侧：BF 式 airmode（QuadX）** | ✅ 已实现（手改生成代码） | 最小集体平移、差动按 range 归一化、`MC_AIRMODE` 门控 |
 | 6 | **BF 式电机怠速** | ✅ 已实现（参数化） | `MC_MOTOR_IDLE`，默认 1055 µs（≈BF 5.5%） |
-| 7 | P1 调参（P/I/D 与限幅） | 🟢 阶段验证有效 | P2a 后（mlogB/C）：**稳定**——安静段 gx RMS 0.09、机动段 ≤0.78（有界，无 7~8 Hz 发散）、disarm 回 1000。当前 P=0.07/I=0.04/D=0.003(roll)/0.004(pitch)。下一步逐步加 P（0.08 → 0.09）并复测 |
+| 7 | P1 调参（P/I/D 与限幅） | 🟡 稳定边界已确认 | **P=0.07 稳定、P=0.08 发散**（mlogD：RMS 0.10→3.86，5~7 Hz，打杆激发后不收敛）→ 退回 0.07。想再提响应应先加 D（0.004/0.005 试）或做 P2b/P2c-2 提相位裕度，而不是继续加 P |
 | 8 | P1.5 日志增强 | ⬜ 待做 | Control 总线加 `rate_cmd/rate_est/torque/corr/scale` |
 | 9 | **P2a D 结构：纯陀螺导数 + dterm 滤波** | ✅ 已实现并验证 | D 改测量值导数 + 60 Hz 双 PT1（`Controller.c` PATCH 注释）；`dterm_test.py` 通过（阶跃不撞 D、D 与 dω/dt 相关 −0.998）；mlogB/C 用 D=0.003/0.004 实测稳定 |
 | 10 | P2b iterm relax / 抗饱和 | ⬜ 待做 | 避免饱和期间 I windup |
@@ -171,6 +171,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-09 | **P2a 验证稳定**：归档 `mlogB/mlogC_p2a_20261209.bin`（安静段 RMS 0.09、机动有界、disarm 正常）；D=0.003/0.004 生效；下一步逐步加 P |
 | 2026-12-09 | 新增长期项详细规划：报告 §6 **P3（P3-1~P3-7）**（日志总线→iterm relax→滤波→anti-gravity→RC smoothing→推力线性化→runaway），含实现位置/参数/验证判据与依赖顺序 |
 | 2026-12-09 | **P2d 实现**：限幅收敛为单一 `MC_RATE_AUTH`（D=±AUTH、I=±0.4×AUTH 自动推导），移除 `MC_RATE_D_MIN/MAX`、`MC_RATE_I_MIN/MAX` 四个独立参数；`limits_test.py` 通过；默认值 0.5 保持原数值 |
+| 2026-12-09 | 归档 `mlogD_p008_20261209.bin`：**P=0.08 发散**（RMS 0.10→3.86，5~7 Hz，打杆激发后不收敛）→ 稳定边界确认在 0.07~0.08；建议退回 0.07，改走"加 D / 提相位裕度"路线 |
 
 ## 6. 关键决策
 
