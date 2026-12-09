@@ -35,7 +35,7 @@ D 项改纯陀螺导数、动态低通/陷波/RPM 滤波、anti-gravity、iterm 
 | 6 | **BF 式电机怠速** | ✅ 已实现（参数化） | `MC_MOTOR_IDLE`，默认 1055 µs（≈BF 5.5%） |
 | 7 | P1 调参（P/I/D 与限幅） | 🟡 进行中（诊断阶段） | mlog7（TPA=0.8@1280，守卫关闭）：抖动由打杆机动激发后**发散**（±13 rad/s），全程油门≤1320 使 TPA 未生效；零油门时 airmode 把电机推到 2000 → **守卫应恢复**。根因是悬停环路临界稳定 → P2a。**限幅只作诊断**（报告 §4.1） |
 | 8 | P1.5 日志增强 | ⬜ 待做 | Control 总线加 `rate_cmd/rate_est/torque/corr/scale` |
-| 9 | **P2a D 结构：纯陀螺导数 + dterm 滤波** | ⬜ 待做（最高优先） | 消除"打杆撞 D"/D 饱和的结构性根因；模型侧手改，生成代码有 `PATCH (hand-edit)` 标注 |
+| 9 | **P2a D 结构：纯陀螺导数 + dterm 滤波** | ✅ 已实现（手改生成代码） | D 改测量值导数 + 60 Hz 双 PT1（`Controller.c` PATCH 注释）；`dterm_test.py` 通过（阶跃不撞 D、D 与 dω/dt 相关 −0.998）；下一步重新调大 D（roll 0.003 / pitch 0.004 起试） |
 | 10 | P2b iterm relax / 抗饱和 | ⬜ 待做 | 避免饱和期间 I windup |
 | 11 | **P2c-1 TPA（油门 PID 衰减）** | ✅ 已实现（参数化） | `MC_TPA_RATE` / `MC_TPA_BREAKPOINT`；roll/pitch 的 P/D 在断点以上线性衰减，yaw 不衰减；测试见 `tpa_test.py` |
 | 12 | P2c-2 动态滤波 / 陷波 | ⬜ 待做 | 压 D 噪声、降低 30 Hz 双低通滞后 |
@@ -128,6 +128,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-09 | 新增工作流 skill `.dsh/skills/fmt-acro-workflow/SKILL.md`（新功能/工作记录/计划/日志归档/git 规约）；TPA 同步写入报告 §4/§6 计划 |
 | 2026-12-09 | 核实并记录 TPA 归属：PX4 有 TPA（`pid_attenuations`，roll/pitch）；ArduPilot 无 BF 式 TPA（用 `MOT_THST_EXPO` + 滤波 + 油门陷波） |
 | 2026-12-09 | 归档 `mlog7_tpa_flight_20261209.bin`：TPA=0.8@1280 未生效（油门≤1320）、打杆激发后发散、守卫关闭导致零油门 airmode 推电机到 2000；确认 FMT 无原生推力线性化（无 `MOT_THST_EXPO`/`thrust_linear` 等） |
+| 2026-12-09 | 归档三份 airmode-off 日志（mlog8/9/A）：守卫恢复后同款 roll 7.4 Hz 发散（RMS 0.1→3.7）；确认 TPA/airmode 非根因。**实现 P2a**：D 改测量值导数 + 60 Hz 双 PT1（手改 `Controller.c`），`dterm_test.py` 通过 |
 
 ## 6. 关键决策
 

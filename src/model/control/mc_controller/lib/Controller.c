@@ -32,6 +32,12 @@ real32_T rate_est_B_radPs[3];          /* '<S66>/Signal Copy' */
 real32_T w_cmd_C_mPs;                  /* '<S117>/Integrator1' */
 real32_T w_est_C_mPs;                  /* '<S114>/Signal Copy1' */
 
+/* PATCH (hand-edit): BF-style D-term filter states.
+ * The D term is derived from the filtered gyro derivative (measurement only)
+ * instead of the rate error, so stick steps no longer kick the D term. */
+static real32_T bf_dterm_g1[3];
+static real32_T bf_dterm_g2[3];
+
 /* Exported block parameters */
 struct_YUVwBtBTzwKJDzRziwWpiH CONTROL_PARAM = {
   1.4F,
@@ -1557,13 +1563,29 @@ void Controller_step(void)
    *  DiscreteIntegrator: '<S72>/Discrete-Time Integrator1'
    *  Sum: '<S72>/Sum5'
    */
-  rtb_Gain_idx_0 = (Controller_DW.DiscreteTimeIntegrator5_DSTATE[0] -
-                    Controller_DW.DiscreteTimeIntegrator1_DSTATE[0]) *
-    188.49556F;
-  rtb_Switch_mh_idx_0 = (Controller_DW.DiscreteTimeIntegrator5_DSTATE[1] -
-    Controller_DW.DiscreteTimeIntegrator1_DSTATE[1]) * 188.49556F;
-  rtb_DiscreteTimeIntegrator1_a = (Controller_DW.DiscreteTimeIntegrator5_DSTATE
-    [2] - Controller_DW.DiscreteTimeIntegrator1_DSTATE[2]) * 188.49556F;
+  /* ------------------------------------------------------------------
+   * PATCH (hand-edit): BF-style D term (P2a).
+   *
+   * D is now the derivative of the filtered GYRO rate (measurement only),
+   * not of the rate error.  The generated code used the error, so every
+   * stick step (FMS updates at 250 Hz) injected a D spike ("打杆撞 D").
+   * Two PT1 stages at 60 Hz (0.754 per 2 ms step, well below Nyquist)
+   * replace the old double 30 Hz low-pass.  Negative sign keeps D opposing
+   * the measured rotation.
+   * ------------------------------------------------------------------ */
+  {
+    real32_T bf_k = 376.99112F * 0.002F; /* PT1 60 Hz @ 500 Hz loop */
+    int32_T bf_i;
+
+    for (bf_i = 0; bf_i < 3; bf_i++) {
+      real32_T bf_g = rate_est_B_radPs[bf_i];
+      bf_dterm_g1[bf_i] += (bf_g - bf_dterm_g1[bf_i]) * bf_k;
+      bf_dterm_g2[bf_i] += (bf_dterm_g1[bf_i] - bf_dterm_g2[bf_i]) * bf_k;
+    }
+  }
+  rtb_Gain_idx_0 = -376.99112F * (bf_dterm_g1[0] - bf_dterm_g2[0]);
+  rtb_Switch_mh_idx_0 = -376.99112F * (bf_dterm_g1[1] - bf_dterm_g2[1]);
+  rtb_DiscreteTimeIntegrator1_a = -376.99112F * (bf_dterm_g1[2] - bf_dterm_g2[2]);
 
   /* Switch: '<S72>/Switch' incorporates:
    *  Gain: '<S72>/Gain1'
