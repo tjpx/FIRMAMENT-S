@@ -125,6 +125,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-09 | 将"限幅设计原则"并入分析报告 §4.1，并据此修订 §6 计划：P1 调参降为诊断，P2 拆分为 P2a D 结构（最高优先）→ P2b iterm relax → P2c 动态滤波 → P2d 限幅重定 |
 | 2026-12-09 | 归档新固件日志 `mlog5_newfw_20261209.bin`（BF 混控 + 怠速）：怠速地板生效、0% 帧到 1000，但 83% 帧顶到 1055 怠速地板、D 仍饱和，10.44 Hz 极限环；附调参建议（D 归一化偏高 ~5 倍） |
 | 2026-12-09 | 归档 `mlog6_highthr_20261209.bin`：D 0.001/0.0015 后低油门平稳、>~1310 µs 激发 7~8 Hz 极限环（无高频振动）；新增 **TPA**（`MC_TPA_RATE`/`MC_TPA_BREAKPOINT`，roll/pitch P/D 衰减），`tpa_test.py` 通过 |
+| 2026-12-09 | 新增工作流 skill `.dsh/skills/fmt-acro-workflow/SKILL.md`（新功能/工作记录/计划/日志归档/git 规约）；TPA 同步写入报告 §4/§6 计划 |
 
 ## 6. 关键决策
 

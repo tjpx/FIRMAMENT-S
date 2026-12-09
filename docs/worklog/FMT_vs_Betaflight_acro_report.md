@@ -288,7 +288,7 @@ Betaflight rates（expo 三次式 + super rate，`rc.c:190-208`）；RC smoothin
 | 5 | **D 限幅** | ±0.2（单轴 20% 力矩） | dterm 滤波链 + pidSumLimit 500 约束 | FMT 过宽 |
 | 6 | **P 项对象** | 30 Hz 低通后的误差 | 原始陀螺误差 | **FMT 错**：结构性相位滞后（自激诱因之一） |
 | 7 | **Feedforward** | 裸 rate_cmd + ±0.1 死区 ×1.111 | 两级 PT1 平滑 + jitter 衰减 + boost + 限速 + transition + 平均（rc.c:432-561） | FMT 简陋：杆量抖动直接进力矩 |
-| 8 | **TPA** | 无 | 默认 D-only 65%@1350（pid.c:405-461） | 缺失 |
+| 8 | **TPA** | 无 | 默认 D-only 65%@1350（pid.c:405-461） | 缺失（已补：`MC_TPA_RATE`/`MC_TPA_BREAKPOINT`，roll/pitch P/D，提交 `734cad63`） |
 | 9 | **动态低通** | 无（陀螺 Butter3 固定 30 Hz，sensor_hub.c:377-400） | gyro 250-500 / dterm 75-150 Hz 随油门（gyro.c:670-710, pid.c:1499-1533） | 缺失 |
 | 10 | **陷波/RPM 滤波** | 无 | SDFT 动态陷波 ×3 + RPM 滤波（dyn_notch_filter.c, rpm_filter.c） | 缺失（5 寸机必备） |
 | 11 | **yaw 特殊处理** | 无（同 R/P 结构，仅限幅/限速不同） | yaw P 低通、itermLimitYaw、AG/relax 豁免、spin recovery（pid.c:1272, 1389-1400） | 缺失 |
@@ -390,7 +390,10 @@ D 作用在测量值（陀螺）上并配陷波/低通；调参只调增益。
 
 ### P2c — 动态滤波/陷波
 
-9. 动态低通（gyro/dterm）、静态+动态陷波（SDFT 或 RPM 滤波）；替换 30 Hz 双低通。
+9. **TPA（油门 PID 衰减）**：✅ 已实现（提交 `734cad63`）——`MC_TPA_RATE`（默认 0.5）、
+   `MC_TPA_BREAKPOINT`（默认 1350 µs），roll/pitch 的 P/D 在断点以上线性衰减，yaw 不衰减；
+   解决 mlog6 的"高油门 7~8 Hz 极限环"（环路增益随油门升高）。
+10. 动态低通（gyro/dterm）、静态+动态陷波（SDFT 或 RPM 滤波）；替换 30 Hz 双低通。
 
 ### P2d（最后）— 限幅按设计重定
 
