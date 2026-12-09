@@ -3,6 +3,21 @@
 > 本文件是工作内容的管理入口：目标、范围、进度、设计决策、验证记录、变更日志。
 > 分析报告见同目录 [FMT_vs_Betaflight_acro_report.md](FMT_vs_Betaflight_acro_report.md)。
 
+## 0. 文档结构（谁在什么时候更新）
+
+| 文档 | 内容 | 何时更新 |
+|---|---|---|
+| `README.md`（本文件） | 工作记录：状态总表、参数表、设计、验证、决策、变更日志 | 每次改代码 / 每次飞行后 |
+| `FMT_vs_Betaflight_acro_report.md` | 对比分析、设计原则（§4.1）、修复计划（§6） | 计划或结构变更后（如 P2a 落地） |
+| `logs/README.md` | 日志归档：sha256、参数、飞行概况、关键发现 | 每次收到新日志 |
+| `logs/*.bin` | 原始日志（git 管理，`git add -f`） | 每次收到新日志 |
+| `tools/` | 日志分析脚本（`dump_mlog.py`、`mlog_generic.py`、`osc_analyze.py`） | 新增分析需求时 |
+| `*_test.py` | 性质测试：`mixer_test.py`、`guard_test.py`、`tpa_test.py`、`dterm_test.py` | 每次控制算法改动 |
+| `.dsh/skills/fmt-acro-workflow/SKILL.md` | 工作流规约（本项目的操作手册） | 流程/约定变化时 |
+
+**当前"主要文档"就两个**：`README.md`（工作记录/状态）+ `FMT_vs_Betaflight_acro_report.md`（分析/计划）；
+其余是按需更新的归档与测试。
+
 ## 1. 目标与范围
 
 **目标**：把 FMT 的手动模式混控/airmode 行为改成 Betaflight 式语义，消除"低油门冲天"，
@@ -129,6 +144,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-09 | 核实并记录 TPA 归属：PX4 有 TPA（`pid_attenuations`，roll/pitch）；ArduPilot 无 BF 式 TPA（用 `MOT_THST_EXPO` + 滤波 + 油门陷波） |
 | 2026-12-09 | 归档 `mlog7_tpa_flight_20261209.bin`：TPA=0.8@1280 未生效（油门≤1320）、打杆激发后发散、守卫关闭导致零油门 airmode 推电机到 2000；确认 FMT 无原生推力线性化（无 `MOT_THST_EXPO`/`thrust_linear` 等） |
 | 2026-12-09 | 归档三份 airmode-off 日志（mlog8/9/A）：守卫恢复后同款 roll 7.4 Hz 发散（RMS 0.1→3.7）；确认 TPA/airmode 非根因。**实现 P2a**：D 改测量值导数 + 60 Hz 双 PT1（手改 `Controller.c`），`dterm_test.py` 通过 |
+| 2026-12-09 | 新增"文档结构"说明（§0）；修正报告 §6 编号重复；§4 第 4 行标注 P2a 已完成 |
 
 ## 6. 关键决策
 
