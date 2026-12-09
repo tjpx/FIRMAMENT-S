@@ -48,7 +48,7 @@ D 项改纯陀螺导数、动态低通/陷波/RPM 滤波、anti-gravity、iterm 
 | 4 | P0-4 status=2 怠速 1150 µs 参数化 | ⏸ 模型侧 | 生成代码 `Controller.c:2430` |
 | 5 | **模型侧：BF 式 airmode（QuadX）** | ✅ 已实现（手改生成代码） | 最小集体平移、差动按 range 归一化、`MC_AIRMODE` 门控 |
 | 6 | **BF 式电机怠速** | ✅ 已实现（参数化） | `MC_MOTOR_IDLE`，默认 1055 µs（≈BF 5.5%） |
-| 7 | P1 调参（P/I/D 与限幅） | 🟡 进行中（诊断阶段） | mlog7（TPA=0.8@1280，守卫关闭）：抖动由打杆机动激发后**发散**（±13 rad/s），全程油门≤1320 使 TPA 未生效；零油门时 airmode 把电机推到 2000 → **守卫应恢复**。根因是悬停环路临界稳定 → P2a。**限幅只作诊断**（报告 §4.1） |
+| 7 | P1 调参（P/I/D 与限幅） | 🟢 阶段验证有效 | P2a 后（mlogB/C）：**稳定**——安静段 gx RMS 0.09、机动段 ≤0.78（有界，无 7~8 Hz 发散）、disarm 回 1000。当前 P=0.07/I=0.04/D=0.003(roll)/0.004(pitch)。下一步逐步加 P（0.08 → 0.09）并复测 |
 | 8 | P1.5 日志增强 | ⬜ 待做 | Control 总线加 `rate_cmd/rate_est/torque/corr/scale` |
 | 9 | **P2a D 结构：纯陀螺导数 + dterm 滤波** | ✅ 已实现（手改生成代码） | D 改测量值导数 + 60 Hz 双 PT1（`Controller.c` PATCH 注释）；`dterm_test.py` 通过（阶跃不撞 D、D 与 dω/dt 相关 −0.998）；下一步重新调大 D（roll 0.003 / pitch 0.004 起试） |
 | 10 | P2b iterm relax / 抗饱和 | ⬜ 待做 | 避免饱和期间 I windup |
@@ -145,6 +145,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-09 | 归档 `mlog7_tpa_flight_20261209.bin`：TPA=0.8@1280 未生效（油门≤1320）、打杆激发后发散、守卫关闭导致零油门 airmode 推电机到 2000；确认 FMT 无原生推力线性化（无 `MOT_THST_EXPO`/`thrust_linear` 等） |
 | 2026-12-09 | 归档三份 airmode-off 日志（mlog8/9/A）：守卫恢复后同款 roll 7.4 Hz 发散（RMS 0.1→3.7）；确认 TPA/airmode 非根因。**实现 P2a**：D 改测量值导数 + 60 Hz 双 PT1（手改 `Controller.c`），`dterm_test.py` 通过 |
 | 2026-12-09 | 新增"文档结构"说明（§0）；修正报告 §6 编号重复；§4 第 4 行标注 P2a 已完成 |
+| 2026-12-09 | **P2a 验证稳定**：归档 `mlogB/mlogC_p2a_20261209.bin`（安静段 RMS 0.09、机动有界、disarm 正常）；D=0.003/0.004 生效；下一步逐步加 P |
 
 ## 6. 关键决策
 
