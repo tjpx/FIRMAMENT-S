@@ -33,15 +33,25 @@ D 项改纯陀螺导数、动态低通/陷波/RPM 滤波、anti-gravity、iterm 
 | 4 | P0-4 status=2 怠速 1150 µs 参数化 | ⏸ 模型侧 | 生成代码 `Controller.c:2430` |
 | 5 | **模型侧：BF 式 airmode（QuadX）** | ✅ 已实现（手改生成代码） | 最小集体平移、差动按 range 归一化、`MC_AIRMODE` 门控 |
 | 6 | **BF 式电机怠速** | ✅ 已实现（参数化） | `MC_MOTOR_IDLE`，默认 1055 µs（≈BF 5.5%） |
-| 7 | P1 调参（P/I/D 与限幅） | 🟡 进行中 | 当前 P=0.07/I=0.04/D=0.003(roll)/0.005(pitch)，D 限幅 ±0.5；振幅已从 ±15 降到 ±2~3 rad/s，但 10.18 Hz 极限环仍在，底部截断 89%（见 [logs](logs/README.md)） |
+| 7 | P1 调参（P/I/D 与限幅） | 🟡 进行中（诊断阶段） | 当前 P=0.07/I=0.04/D=0.003(roll)/0.005(pitch)，D 限幅 ±0.5；振幅已从 ±15 降到 ±2~3 rad/s，但 10.18 Hz 极限环仍在，底部截断 89%（见 [logs](logs/README.md)）。**限幅只作诊断，不作为解**（见 [design-notes](design-notes.md)） |
 | 8 | P1.5 日志增强 | ⬜ 待做 | Control 总线加 `rate_cmd/rate_est/torque/corr/scale` |
-| 9 | P2 模型侧其余项 | ⬜ 待做 | D 对象（纯陀螺导数）、动态滤波/陷波、iterm relax 等 |
+| 9 | **P2a D 结构：纯陀螺导数 + dterm 滤波** | ⬜ 待做（最高优先） | 消除"打杆撞 D"/D 饱和的结构性根因；模型侧手改，生成代码有 `PATCH (hand-edit)` 标注 |
+| 10 | P2b iterm relax / 抗饱和 | ⬜ 待做 | 避免饱和期间 I windup |
+| 11 | P2c 动态滤波 / 陷波 | ⬜ 待做 | 压 D 噪声、降低 30 Hz 双低通滞后 |
+| 12 | P2d 限幅按设计重定 | ⬜ 待做 | 结构改完后由台架包络推导：D clamp ≈ Kd × max\|d(rate)/dt\|，I clamp ≈ 配平需求 + 裕度；目标"正常飞行不触顶" |
 
 ### 2.1 飞行日志
 
 用户提供的全部日志已归档到 [logs/README.md](logs/README.md)（原始 bin + sha256 + 参数 + 飞行概况 + 关键发现），
 分析脚本在 [tools/](tools/)。按参数迭代的趋势：P 0.15→0.10→0.07 与 D 限幅 ±0.2→±0.5 都在缩小振幅，
 但 D 饱和/电机底部截断造成的 8~10 Hz 非线性极限环仍未消除。
+
+### 2.2 设计原则：限幅不参与调参
+
+为什么 BF/AP/PX4 没有"调限幅"的问题，FMT 为什么有，以及由此修订的优先级，见
+[design-notes.md](design-notes.md)。核心结论：**限幅应由执行器包络/归一化推导，正常飞行不触顶**；
+FMT 当前"D 限幅 ±0.2↔±0.5"的实验只是在移动极限环工作点，根因是 D 结构（打在误差上）
+与滤波滞后，必须先做 P2a。
 
 ## 3. 设计（已实现）
 
@@ -109,6 +119,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-09 | 修复 README 编码损坏 |
 | 2026-12-09 | 移除油门停桨逻辑（停桨只由 disarm 决定）；新增 BF 式怠速 `MC_MOTOR_IDLE`；QuadX 混控改为 BF legacy airmode（`MC_AIRMODE`） |
 | 2026-12-09 | 归档全部飞行日志（`logs/`，5 份，含 sha256/参数/发现）与分析脚本（`tools/`）；新增 mlog4 分析（D 限幅 ±0.5、D=0.003，10.18 Hz 极限环，89% 底部截断，pitch 尖峰待查） |
+| 2026-12-09 | 新增设计笔记 [design-notes.md](design-notes.md)（成熟飞控为何不需调限幅）；修订计划：P1 调参降为诊断，P2 拆分为 P2a D 结构（最高优先）→ P2b iterm relax → P2c 动态滤波 → P2d 限幅重定 |
 
 ## 6. 关键决策
 
@@ -123,6 +134,7 @@ if MC_SAFE_COL_LIMIT_EN:
 ## 7. 参考
 
 - 分析报告：[FMT_vs_Betaflight_acro_report.md](FMT_vs_Betaflight_acro_report.md)
+- 设计笔记：[design-notes.md](design-notes.md)（限幅设计原则与计划修订）
 - 飞行日志归档：[logs/README.md](logs/README.md)（原始 bin + sha256 + 参数 + 发现）
 - 分析脚本：[tools/](tools/)（`dump_mlog.py`、`mlog_generic.py`、`osc_analyze.py`）
 - 事故日志解析：`.analysis/mlog2_out/`（`mlog1 (1).bin`）、`.analysis/mlog3_out/`、`.analysis/mlog10_out/`、`.analysis/mlog4_out/`
