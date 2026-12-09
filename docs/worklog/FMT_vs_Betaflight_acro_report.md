@@ -319,9 +319,20 @@ Betaflight rates（expo 三次式 + super rate，`rc.c:190-208`）；RC smoothin
 | D 限幅 | **无独立 D 限幅**；D 幅值由 `dterm_lpf1/2 + dterm_notch + D_min` 控制 | D 被滤波链压住，不会"打满" |
 | 混控 | 按 `motorMixRange` 归一化（mixer.c:665-673），airmode 只做最小必要平移 | 饱和由混控处理，不靠 PID 参数 |
 
-**PX4/AP 通用做法**（未本地核对源码）：控制器输出按构造归一化到 [-1,1]；限幅来自电机最小/最大油门
-（`MOT_SPIN_MIN/MAX`）、速率上限（`MC_ROLLRATE_MAX`、`ATC_RAT_*`）等执行器/速率约束；I 项有抗饱和；
-D 作用在测量值（陀螺）上并配陷波/低通；调参只调增益。
+**PX4/AP 通用做法**（未本地核对源码，2026-12-09 按官方源码/文档核实）：控制器输出按构造归一化到 [-1,1]；
+限幅来自电机最小/最大油门（`MOT_SPIN_MIN/MAX`）、速率上限（`MC_ROLLRATE_MAX`、`ATC_RAT_*`）等执行器/速率约束；
+I 项有抗饱和；D 作用在测量值（陀螺）上并配陷波/低通；调参只调增益。
+
+补充核实（TPA 归属）：
+- **PX4 有 TPA**：`mc_att_control` 的 `pid_attenuations(tpa_breakpoint, tpa_rate)`，
+  `tpa = 1 − tpa_rate·(|thrust| − breakpoint)/(1−breakpoint)`，作用于 roll/pitch，yaw 固定为 1
+  （[PX4 源码 1](https://github.com/PX4/PX4-Autopilot/blob/500a1c808d0c392bc1836e6bf2f57e418414dae9/src/modules/mc_att_control/mc_att_control_main.cpp#L522)、
+  [PX4 源码 2](https://github.com/PX4/PX4-Autopilot/blob/586bd51e788c9c0618c5e513243ae1a1bdc87ecf/src/modules/mc_att_control/mc_att_control_main.cpp)）；
+- **ArduPilot 没有 Betaflight 式 TPA**：2014 年的功能请求
+  [issue #1261](https://github.com/ArduPilot/ardupilot/issues/1261) 之后，高油门抖动走的是另一条路线——
+  `MOT_THST_EXPO`（推力曲线线性化）、`ATC_RAT_*_FLTD/FLTT` 滤波、`INS_HNTCH` 油门陷波、
+  以及电压补偿（见 [AP discourse 讨论](https://discuss.ardupilot.org/t/arducopter-5-long-range-standard-build/81546/90)）。
+  我们为 FMT 补的 TPA（`734cad63`）与 PX4 公式一致，但作用在 P+D（PX4 旧版只削 P，BF 默认只削 D）。
 
 **FMT 的四个结构缺陷**：
 1. 增益与限幅是两套独立旋钮，无归一化（`MC_ROLLRATE_D=0.003` 与 `MC_RATE_D_MAX=±0.5` 无比例关系）；

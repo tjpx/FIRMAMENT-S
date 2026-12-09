@@ -126,6 +126,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-09 | 归档新固件日志 `mlog5_newfw_20261209.bin`（BF 混控 + 怠速）：怠速地板生效、0% 帧到 1000，但 83% 帧顶到 1055 怠速地板、D 仍饱和，10.44 Hz 极限环；附调参建议（D 归一化偏高 ~5 倍） |
 | 2026-12-09 | 归档 `mlog6_highthr_20261209.bin`：D 0.001/0.0015 后低油门平稳、>~1310 µs 激发 7~8 Hz 极限环（无高频振动）；新增 **TPA**（`MC_TPA_RATE`/`MC_TPA_BREAKPOINT`，roll/pitch P/D 衰减），`tpa_test.py` 通过 |
 | 2026-12-09 | 新增工作流 skill `.dsh/skills/fmt-acro-workflow/SKILL.md`（新功能/工作记录/计划/日志归档/git 规约）；TPA 同步写入报告 §4/§6 计划 |
+| 2026-12-09 | 核实并记录 TPA 归属：PX4 有 TPA（`pid_attenuations`，roll/pitch）；ArduPilot 无 BF 式 TPA（用 `MOT_THST_EXPO` + 滤波 + 油门陷波） |
 
 ## 6. 关键决策
 
