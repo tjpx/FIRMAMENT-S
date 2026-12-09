@@ -55,7 +55,7 @@
 | 10 | P2b iterm relax / 抗饱和 | ⬜ 待做 | 避免饱和期间 I windup |
 | 11 | **P2c-1 TPA（油门 PID 衰减）** | ✅ 已实现（参数化） | `MC_TPA_RATE` / `MC_TPA_BREAKPOINT`；roll/pitch 的 P/D 在断点以上线性衰减，yaw 不衰减；测试见 `tpa_test.py` |
 | 12 | P2c-2 动态滤波 / 陷波 | ⬜ 待做 | 压 D 噪声、降低 30 Hz 双低通滞后 |
-| 13 | P2d 限幅按设计重定 | ⬜ 待做 | 结构改完后由台架包络推导：D clamp ≈ Kd × max\|d(rate)/dt\|，I clamp ≈ 配平需求 + 裕度；目标"正常飞行不触顶" |
+| 13 | P2d 限幅按设计重定 | ✅ 已实现（参数化） | 单一权限参数 `MC_RATE_AUTH`：D=±AUTH、I=±0.4×AUTH，每步刷新；`limits_test.py` 通过；旧的 `MC_RATE_D_MIN/MAX`、`MC_RATE_I_MIN/MAX` 已移除（不再需要调限幅） |
 
 ### 2.1 飞行日志
 
@@ -80,10 +80,11 @@ FMT 的"D 限幅 ±0.2↔±0.5"实验只是在移动极限环工作点，根因�
 | 3 D 结构（P2a） | D = 测量值导数 + 60 Hz 双 PT1 | ✅ 飞行验证稳定 | `b6ecce97` / mlogB、C |
 | 4 调参（P1） | P 0.07→0.08→0.09 逐步加；D/TPA 微调；高油门与零油门降落验证 | 🟡 进行中 | 当前 P=0.07/I=0.04/D=0.003(roll)/0.004(pitch) |
 | 5 抗饱和/滤波 | P2b iterm relax；P2c-2 动态滤波/陷波 | ⬜ 待做 | — |
-| 6 限幅重定 | P2d 按台架包络推导 D/I 限幅 | ⬜ 待做 | — |
+| 6 限幅重定 | P2d：单一权限参数自动推导 D/I 限幅 | ✅ | `MC_RATE_AUTH`（D=±AUTH、I=±0.4×AUTH），`limits_test.py` |
 | 7 长期可选 | 日志总线 P1.5、anti-gravity、RC smoothing/rates、推力线性化、runaway/crash recovery | ⬜ 待做 | 详细规划见报告 §6 **P3（P3-1~P3-7）** |
 
-**当前基线参数**：`P=0.07`、`I=0.04`、`D=0.003(roll)/0.004(pitch)`、D 限幅 ±0.5、
+**当前基线参数**：`P=0.07`、`I=0.04`、`D=0.003(roll)/0.004(pitch)`、`MC_RATE_AUTH=0.5`
+（D 限幅 ±0.5、I 限幅 ±0.2 自动推导）、
 `MC_AIRMODE=1`、`MC_MOTOR_IDLE=1055`、`MC_TPA_RATE=0.8`、`MC_TPA_BREAKPOINT=1280`、
 `MC_SAFE_COL_LIMIT_EN=1`。
 
@@ -101,6 +102,7 @@ FMT 的"D 限幅 ±0.2↔±0.5"实验只是在移动极限环工作点，根因�
 | `MC_MOTOR_IDLE` | uint16 | 1055 | 解锁状态下电机怠速下限（µs）；1000 = 允许零油门停桨 |
 | `MC_TPA_RATE` | float | 0.5 | 油门 PID 衰减比例（0~1，0=关闭）；作用于 roll/pitch 的 P/D |
 | `MC_TPA_BREAKPOINT` | float | 1350 | TPA 起始油门（µs）；低于此值不衰减 |
+| `MC_RATE_AUTH` | float | 0.5 | **P2d 单一权限参数**：D 限幅 = ±AUTH，I 限幅 = ±0.4×AUTH，自动推导，不再单独调限幅 |
 
 - 参数按名字管理，运行时 `param set` / `param load` 即时生效，`param save` 固化；
 - 固件中已确认参数名可见（strings 检查）。
@@ -168,6 +170,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-09 | 新增"文档结构"说明（§0）；修正报告 §6 编号重复；§4 第 4 行标注 P2a 已完成 |
 | 2026-12-09 | **P2a 验证稳定**：归档 `mlogB/mlogC_p2a_20261209.bin`（安静段 RMS 0.09、机动有界、disarm 正常）；D=0.003/0.004 生效；下一步逐步加 P |
 | 2026-12-09 | 新增长期项详细规划：报告 §6 **P3（P3-1~P3-7）**（日志总线→iterm relax→滤波→anti-gravity→RC smoothing→推力线性化→runaway），含实现位置/参数/验证判据与依赖顺序 |
+| 2026-12-09 | **P2d 实现**：限幅收敛为单一 `MC_RATE_AUTH`（D=±AUTH、I=±0.4×AUTH 自动推导），移除 `MC_RATE_D_MIN/MAX`、`MC_RATE_I_MIN/MAX` 四个独立参数；`limits_test.py` 通过；默认值 0.5 保持原数值 |
 
 ## 6. 关键决策
 

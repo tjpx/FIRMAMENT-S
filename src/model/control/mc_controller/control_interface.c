@@ -62,10 +62,10 @@ static param_t __param_list[] = {
     PARAM_FLOAT(MC_ROLLRATE_FF, 0.03),
     PARAM_FLOAT(MC_PITCHRATE_FF, 0.03),
     PARAM_FLOAT(MC_YAWRATE_FF, 0.05),
-    PARAM_FLOAT(MC_RATE_I_MIN, -0.2),
-    PARAM_FLOAT(MC_RATE_I_MAX, 0.2),
-    PARAM_FLOAT(MC_RATE_D_MIN, -0.2),
-    PARAM_FLOAT(MC_RATE_D_MAX, 0.2),
+    /* P2d: one authority knob -- the I/D clamps are derived from it (see
+     * update_rate_limits()), so there is no separate limit to tune.
+     * 0.5 reproduces the old defaults: D +/-0.5, I +/-0.2. */
+    PARAM_FLOAT(MC_RATE_AUTH, 0.5),
     PARAM_FLOAT(MC_RATE_XY_LIM, PI / 2),
     PARAM_FLOAT(MC_RATE_Z_LIM, PI),
     PARAM_FLOAT(MC_HOVER_THRO, 0.5),
@@ -89,6 +89,8 @@ PARAM_GROUP_DEFINE(CONTROL, __param_list);
 static uint8_t mc_safe_col_limit_en = 1;
 /* Motor idle floor in flight (us), linked to MC_MOTOR_IDLE */
 static uint16_t mc_motor_idle = 1055;
+/* Rate-loop authority (P2d), linked to MC_RATE_AUTH; I/D clamps derive from it */
+static float mc_rate_auth = 0.5f;
 
 /* define log data */
 static mlog_elem_t Control_Out_Elems[] = {
@@ -156,10 +158,7 @@ static void init_parameter(void)
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_ROLLRATE_FF), &CONTROL_PARAM.MC_ROLLRATE_FF));
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_PITCHRATE_FF), &CONTROL_PARAM.MC_PITCHRATE_FF));
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_YAWRATE_FF), &CONTROL_PARAM.MC_YAWRATE_FF));
-    FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_RATE_I_MIN), &CONTROL_PARAM.MC_RATE_I_MIN));
-    FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_RATE_I_MAX), &CONTROL_PARAM.MC_RATE_I_MAX));
-    FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_RATE_D_MIN), &CONTROL_PARAM.MC_RATE_D_MIN));
-    FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_RATE_D_MAX), &CONTROL_PARAM.MC_RATE_D_MAX));
+    FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_RATE_AUTH), &mc_rate_auth));
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_RATE_XY_LIM), &CONTROL_PARAM.MC_RATE_XY_LIM));
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_RATE_Z_LIM), &CONTROL_PARAM.MC_RATE_Z_LIM));
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_HOVER_THRO), &CONTROL_PARAM.MC_HOVER_THRO));
@@ -283,6 +282,38 @@ static void manual_throttle_guard(void)
     }
 }
 
+/* ---------------------------------------------------------------------------
+ * P2d: derive rate-loop I/D limits from a single authority parameter.
+ *
+ * Other flight controllers do not expose per-term limits: Betaflight clamps
+ * the summed torque with pidSumLimit (normalized to the mixer) and derives
+ * the I limit from it via iterm_windup (80%).  FMT instead had four
+ * independent knobs whose values had no relation to the mixer scale, which
+ * is exactly what made "tuning the limits" look necessary.
+ *
+ * Here one knob remains:
+ *   MC_RATE_AUTH = 0.5 -> D clamp +/-0.5, I clamp +/-0.2 (old defaults)
+ * The I fraction (0.4) keeps the previous numeric behaviour.  The limits are
+ * recomputed every control step so a runtime param set takes effect at once.
+ * ------------------------------------------------------------------------- */
+#define MC_RATE_I_FRACTION   0.4f
+
+static void update_rate_limits(void)
+{
+    float auth = mc_rate_auth;
+
+    if (auth < 0.05f) {
+        auth = 0.05f;
+    } else if (auth > 1.0f) {
+        auth = 1.0f;
+    }
+
+    CONTROL_PARAM.MC_RATE_D_MIN = -auth;
+    CONTROL_PARAM.MC_RATE_D_MAX = auth;
+    CONTROL_PARAM.MC_RATE_I_MIN = -MC_RATE_I_FRACTION * auth;
+    CONTROL_PARAM.MC_RATE_I_MAX = MC_RATE_I_FRACTION * auth;
+}
+
 void control_interface_step(uint32_t timestamp)
 {
     if (mcn_poll(fms_out_nod)) {
@@ -292,6 +323,9 @@ void control_interface_step(uint32_t timestamp)
     if (mcn_poll(ins_out_nod)) {
         mcn_copy(MCN_HUB(ins_output), ins_out_nod, &Controller_U.INS_Out);
     }
+
+    /* P2d: refreshed before Controller_step() consumes the clamps */
+    update_rate_limits();
 
     Controller_step();
 

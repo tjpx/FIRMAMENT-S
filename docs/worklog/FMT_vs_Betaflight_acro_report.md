@@ -285,7 +285,7 @@ Betaflight rates（expo 三次式 + super rate，`rc.c:190-208`）；RC smoothin
 | 2 | **anti-gravity** | 无 | I×0.34 加速 + P boost，油门导数 PT2 低通驱动（pid.c:1103-1112, 1421-1431） | 缺失 |
 | 3 | **iterm relax / rotation** | 无（I 仅 ±0.2 硬饱和） | SETPOINT/GYRO 两型 + rotation（pid.c:809-877） | 缺失（饱和时 I windup 加剧抬油门） |
 | 4 | **D 项对象** | 误差导数（含 250 Hz 指令台阶），30 Hz 双 PT1 | 纯陀螺导数，notch+LPF1/2 链，D_min（pid.c:1117-1367） | **FMT 错**：打杆撞 D + 中高频噪声无手段（**已按 P2a 改为测量值导数 + 60 Hz 双 PT1**，提交 `b6ecce97`） |
-| 5 | **D 限幅** | ±0.2（单轴 20% 力矩） | dterm 滤波链 + pidSumLimit 500 约束 | FMT 过宽 |
+| 5 | **D 限幅** | ±0.2（单轴 20% 力矩） | dterm 滤波链 + pidSumLimit 500 约束 | FMT 过宽（**P2d 后：由 `MC_RATE_AUTH` 自动推导 ±AUTH**） |
 | 6 | **P 项对象** | 30 Hz 低通后的误差 | 原始陀螺误差 | **FMT 错**：结构性相位滞后（自激诱因之一） |
 | 7 | **Feedforward** | 裸 rate_cmd + ±0.1 死区 ×1.111 | 两级 PT1 平滑 + jitter 衰减 + boost + 限速 + transition + 平均（rc.c:432-561） | FMT 简陋：杆量抖动直接进力矩 |
 | 8 | **TPA** | 无 | 默认 D-only 65%@1350（pid.c:405-461） | 缺失（已补：`MC_TPA_RATE`/`MC_TPA_BREAKPOINT`，roll/pitch P/D，提交 `734cad63`） |
@@ -335,7 +335,8 @@ I 项有抗饱和；D 作用在测量值（陀螺）上并配陷波/低通；调
   我们为 FMT 补的 TPA（`734cad63`）与 PX4 公式一致，但作用在 P+D（PX4 旧版只削 P，BF 默认只削 D）。
 
 **FMT 的四个结构缺陷**：
-1. 增益与限幅是两套独立旋钮，无归一化（`MC_ROLLRATE_D=0.003` 与 `MC_RATE_D_MAX=±0.5` 无比例关系）；
+1. 增益与限幅是两套独立旋钮，无归一化（`MC_ROLLRATE_D=0.003` 与 `MC_RATE_D_MAX=±0.5` 无比例关系）
+   ——P2d 已收敛为单一 `MC_RATE_AUTH`（D=±AUTH、I=±0.4×AUTH）；
 2. D 打在误差上（`rate_cmd − gyro`），打杆阶跃直接进 D；
 3. 滤波只有 30 Hz 双低通，无 notch/RPM/动态低通；
 4. 混控非线性（旧 corr ±0.2 + [0.1,0.9] 死区，已改 BF 式；低油门底部截断仍在，mlog4：89% 帧电机到 1000 µs）。
@@ -415,7 +416,11 @@ I 项有抗饱和；D 作用在测量值（陀螺）上并配陷波/低通；调
 
 ### P2d（最后）— 限幅按设计重定
 
-12. D clamp ≈ Kd × max|d(rate)/dt|（台架实测包络）；I clamp ≈ 配平需求 + 裕度；目标"正常飞行不触顶"。
+12. **已实现（2026-12-09）**：限幅收敛为**单一权限参数** `MC_RATE_AUTH`（默认 0.5），
+    `D clamp = ±AUTH`、`I clamp = ±0.4×AUTH`，每控制步刷新；`MC_RATE_D_MIN/MAX`、
+    `MC_RATE_I_MIN/MAX` 四个独立参数已移除（`limits_test.py` 验证 0.5 时复现旧值 ±0.5/±0.2）。
+    BF 对应：`pidSumLimit`（归一化总限幅）+ `iterm_windup`（I 比例），即"限幅由输出尺度推导，不单独调"。
+    后续若要更严格，再由台架包络反推 AUTH，而不是回到逐项调限幅。
 
 ### P1 — 调参（仅诊断，不求解）
 
