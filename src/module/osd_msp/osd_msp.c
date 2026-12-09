@@ -94,7 +94,7 @@ static void osd_refresh_full(void)
     for (i = 0; i < osd_items_count(); i++) {
         const osd_item_t* item = osd_items_get(i);
 
-        if (item == RT_NULL) {
+        if (item == RT_NULL || !item->enabled) {
             continue;
         }
 
@@ -159,7 +159,7 @@ static void osd_refresh_legacy(void)
     for (i = 0; i < osd_items_count(); i++) {
         const osd_item_t* item = osd_items_get(i);
 
-        if (item == RT_NULL || !item->dirty) {
+        if (item == RT_NULL || !item->enabled || !item->dirty) {
             continue;
         }
 
@@ -252,7 +252,8 @@ static void osd_thread_entry(void* parameter)
 
     (void)parameter;
 
-    osd_items_init();
+osd_items_init();
+    osd_items_apply_config(s_cfg.items, OSD_ITEM_COUNT, s_cfg.rows, s_cfg.cols);
 
     while (1) {
         uint32_t now = systime_now_ms();

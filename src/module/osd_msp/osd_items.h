@@ -51,10 +51,30 @@ typedef struct {
     /* Always exactly 'width' characters, padded with spaces, NUL terminated. */
     char text[OSD_ITEM_TEXT_MAX + 1];
     bool dirty;
+    bool enabled;
 } osd_item_t;
+
+/* "keep the layout table value" marker for osd_item_cfg_t.row / col. */
+#define OSD_ITEM_POS_DEFAULT 0xFFu
+
+/* Per element override, filled from the optional [osd.elements] table. */
+typedef struct {
+    bool configured; /* an [osd.elements.<name>] table was present */
+    bool enable;
+    uint8_t row; /* OSD_ITEM_POS_DEFAULT = keep k_layout[] value */
+    uint8_t col;
+} osd_item_cfg_t;
 
 /* Fill the static canvas layout, all elements are marked dirty. */
 void osd_items_init(void);
+
+/*
+ * Apply per element overrides parsed from [osd.elements].
+ * Elements whose row is outside rows, or whose text does not fit inside cols,
+ * are disabled instead of drawn off canvas.
+ */
+void osd_items_apply_config(const osd_item_cfg_t* cfg, uint8_t count,
+                            uint8_t rows, uint8_t cols);
 
 /* Snapshot uMCN topics, format every element and mark changed ones dirty. */
 void osd_items_update(void);

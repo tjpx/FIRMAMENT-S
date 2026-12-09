@@ -423,6 +423,54 @@ void osd_items_init(void)
         memset(s_items[i].text, ' ', s_items[i].width);
         s_items[i].text[s_items[i].width] = '\0';
         s_items[i].dirty = true;
+        s_items[i].enabled = true;
+    }
+}
+
+void osd_items_apply_config(const osd_item_cfg_t* cfg, uint8_t count,
+                            uint8_t rows, uint8_t cols)
+{
+    uint8_t i;
+
+    if (cfg == RT_NULL) {
+        return;
+    }
+
+    if (count > OSD_ITEM_COUNT) {
+        count = OSD_ITEM_COUNT;
+    }
+
+    for (i = 0; i < count; i++) {
+        osd_item_t* item = &s_items[i];
+
+        if (!cfg[i].configured) {
+            continue;
+        }
+
+        item->enabled = cfg[i].enable;
+
+        if (cfg[i].row != OSD_ITEM_POS_DEFAULT) {
+            item->row = cfg[i].row;
+        }
+
+        if (cfg[i].col != OSD_ITEM_POS_DEFAULT) {
+            item->col = cfg[i].col;
+        }
+
+        /* Keep every element fully inside the canvas, never draw off screen. */
+        if (item->row >= rows) {
+            item->enabled = false;
+        }
+
+        if ((uint16_t)item->col + item->width > cols) {
+            if (cols > item->width) {
+                item->col = (uint8_t)(cols - item->width);
+            } else {
+                item->enabled = false;
+            }
+        }
+
+        item->dirty = true;
     }
 }
 
@@ -435,6 +483,10 @@ void osd_items_update(void)
     for (i = 0; i < OSD_ITEM_COUNT; i++) {
         char raw[OSD_ITEM_TEXT_MAX + 1] = { 0 };
         uint8_t attr = 0;
+
+        if (!s_items[i].enabled) {
+            continue;
+        }
 
         osd_item_format((osd_item_id_e)i, raw, sizeof(raw), &attr);
         osd_item_apply(&s_items[i], raw, attr);

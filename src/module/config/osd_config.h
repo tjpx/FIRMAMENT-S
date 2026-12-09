@@ -18,6 +18,7 @@
 
 #include <firmament.h>
 
+#include "module/osd_msp/osd_items.h"
 #include "module/toml/toml.h"
 
 #ifdef __cplusplus
@@ -42,6 +43,9 @@ typedef struct {
     bool clear_each_frame;
     bool test_pattern;
     bool debug;
+
+    /* Optional per element overrides, see [osd.elements] below. */
+    osd_item_cfg_t items[OSD_ITEM_COUNT];
 } osd_config_t;
 
 /**
@@ -58,6 +62,16 @@ typedef struct {
  *       cols = 53
  *       heartbeat-ms = 500
  *       debug = false
+ *
+ *       # Optional: enable/disable elements and move them on the canvas.
+ *       # Known names: arm, mode, battery, alt, speed, vspeed, gps, home,
+ *       #              throttle, warning, timer
+ *       # Missing row/col keep the built-in layout; enable defaults to true.
+ *       # Elements that do not fit the canvas are disabled automatically.
+ *       [osd.elements]
+ *           arm   = { enable = true,  row = 0, col = 0 }
+ *           timer = { enable = false }
+ *           alt   = { row = 1, col = 0 }
  */
 fmt_err_t osd_toml_config(toml_table_t* table);
 

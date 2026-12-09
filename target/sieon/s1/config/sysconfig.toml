@@ -137,3 +137,7 @@ target = "SIEON S1"
 clear-interval-s = 0                       #tjpx
     dma-tx = true                              #tjpx
     frame-gap-us = 0                           #tjpx
+    # 自定义元素开关与位置（可选，未写的元素沿用默认布局）  #tjpx
+    #[osd.elements]                                        #tjpx
+    #    arm     = { enable = true,  row = 0, col = 0 }     #tjpx
+    #    timer   = { enable = false }                       #tjpx

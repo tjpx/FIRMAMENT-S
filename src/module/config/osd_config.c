@@ -58,8 +58,102 @@ static void config_set_device(const char* name)
     s_config.device[len] = '\0';
 }
 
-static void config_clamp(void)
+/*
+ * Element names used by the optional [osd.elements] table. The order must
+ * match osd_item_id_e in module/osd_msp/osd_items.h.
+ */
+static const char* const k_element_names[OSD_ITEM_COUNT] = {
+    "arm", "mode", "battery", "alt", "speed", "vspeed",
+    "gps", "home", "throttle", "warning", "timer",
+};
+
+static int element_id(const char* name)
 {
+    int i;
+
+    for (i = 0; i < OSD_ITEM_COUNT; i++) {
+        if (MATCH(name, k_element_names[i])) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+static uint8_t clamp_position(int64_t value)
+{
+    if (value < 0) {
+        return 0;
+    }
+
+    if (value > 255) {
+        return 255;
+    }
+
+    return (uint8_t)value;
+}
+
+/*
+ * [osd.elements]
+ *     arm   = { enable = true,  row = 0, col = 0 }
+ *     timer = { enable = false }
+ * Missing keys keep the built-in layout: enable defaults to true and row/col
+ * default to OSD_ITEM_POS_DEFAULT (use k_layout[]).
+ */
+static void config_parse_elements(toml_table_t* parent)
+{
+    toml_table_t* elements = toml_table_in(parent, "elements");
+    const char* key;
+    int i;
+
+    if (elements == RT_NULL) {
+        return;
+    }
+
+    for (i = 0; 0 != (key = toml_key_in(elements, i)); i++) {
+        toml_table_t* elem = toml_table_in(elements, key);
+        osd_item_cfg_t* cfg;
+        int id = element_id(key);
+        int bval;
+        int64_t ival;
+
+        if (id < 0) {
+            TOML_DBG_W("unknown osd element: %s\n", key);
+            continue;
+        }
+
+        if (elem == RT_NULL) {
+            TOML_DBG_W("osd element %s is not a table\n", key);
+            continue;
+        }
+
+        cfg = &s_config.items[id];
+        cfg->configured = true;
+        cfg->enable = true;
+        cfg->row = OSD_ITEM_POS_DEFAULT;
+        cfg->col = OSD_ITEM_POS_DEFAULT;
+
+        if (toml_bool_in(elem, "enable", &bval) == 0) {
+            cfg->enable = (bval != 0);
+        } else {
+            TOML_DBG_W("fail to parse %s.enable\n", key);
+        }
+
+        if (toml_int_in(elem, "row", &ival) == 0) {
+            cfg->row = clamp_position(ival);
+        } else {
+            TOML_DBG_W("fail to parse %s.row\n", key);
+        }
+
+        if (toml_int_in(elem, "col", &ival) == 0) {
+            cfg->col = clamp_position(ival);
+        } else {
+            TOML_DBG_W("fail to parse %s.col\n", key);
+        }
+    }
+}
+
+static void config_clamp(void){
     if (s_config.refresh_hz == 0) {
         s_config.refresh_hz = 10;
     } else if (s_config.refresh_hz > 30) {
@@ -213,10 +307,14 @@ fmt_err_t osd_toml_config(toml_table_t* table)
             } else {
                 TOML_DBG_W("fail to parse debug value\n");
             }
+        } else if (MATCH(key, "elements")) {
+            /* Parsed by config_parse_elements() below. */
         } else {
             TOML_DBG_W("unknown config key: %s\n", key);
         }
     }
+
+    config_parse_elements(table);
 
     config_clamp();
 
