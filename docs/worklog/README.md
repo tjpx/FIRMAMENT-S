@@ -9,6 +9,7 @@
 |---|---|---|
 | `README.md`（本文件） | 工作记录：状态总表、参数表、设计、验证、决策、变更日志 | 每次改代码 / 每次飞行后 |
 | `FMT_vs_Betaflight_acro_report.md` | 对比分析、设计原则（§4.1）、修复计划（§6） | 计划或结构变更后（如 P2a 落地） |
+| `A1-A7_algorithms.md` | **已解决问题算法详解**：旧/新实现逐行注释、BF/PX4/AP 对照、前后数据、反证 | 算法改动后或需要复盘时 |
 | `logs/README.md` | 日志归档：sha256、参数、飞行概况、关键发现 | 每次收到新日志 |
 | `logs/*.bin` | 原始日志（git 管理，`git add -f`） | 每次收到新日志 |
 | `tools/` | 日志分析脚本（`dump_mlog.py`、`mlog_generic.py`、`osc_analyze.py`） | 新增分析需求时 |
