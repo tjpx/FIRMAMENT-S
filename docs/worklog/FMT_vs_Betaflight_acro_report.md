@@ -412,6 +412,12 @@ I 项有抗饱和；D 作用在测量值（陀螺）上并配陷波/低通；调
 10. **TPA（油门 PID 衰减）**：✅ 已实现（提交 `734cad63`）——`MC_TPA_RATE`（默认 0.5）、
    `MC_TPA_BREAKPOINT`（默认 1350 µs），roll/pitch 的 P/D 在断点以上线性衰减，yaw 不衰减；
    解决 mlog6 的"高油门 7~8 Hz 极限环"（环路增益随油门升高）。
+   **适用范围（2026-12-10 确认，待议）**：当前门控为 `ctrl_mode <= 3`（Manual/Acro/Stabilize），
+   **自动模式（Altitude/Position/Mission/Offboard）不生效**；BF/PX4 为全模式生效。
+   原因：自动模式的混控油门来自垂直速度环（`rtb_Switch`，在 TPA 计算点之后），用 `throttle_cmd`
+   会算错，故先门控。补全方案：A) 混控块对 `rtb_Sum` 整体乘 TPA（会削 I/FF，语义变）；
+   B) TPA 拆 P/D 分量、用实际油门重算（需改生成代码数据流）；C) 维持现状。
+   **决定：先完成手动模式飞行验证（V1~V5），之后再议 A/B/C。**
 11. 动态低通（gyro/dterm）、静态+动态陷波（SDFT 或 RPM 滤波）；替换 30 Hz 双低通。
 
 ### P2d（最后）— 限幅按设计重定

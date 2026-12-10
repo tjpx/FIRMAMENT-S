@@ -76,7 +76,7 @@
 | 8 | P1.5 日志增强 | ⬜ 待做 | Control 总线加 `rate_cmd/rate_est/torque/corr/scale` |
 | 9 | **P2a D 结构：纯陀螺导数 + dterm 滤波** | ✅ 已实现并验证 | D 改测量值导数 + 60 Hz 双 PT1（`Controller.c` PATCH 注释）；`dterm_test.py` 通过（阶跃不撞 D、D 与 dω/dt 相关 −0.998）；mlogB/C 用 D=0.003/0.004 实测稳定 |
 | 10 | P2b iterm relax / 抗饱和 | ⬜ 待做 | 避免饱和期间 I windup |
-| 11 | **P2c-1 TPA（油门 PID 衰减）** | ✅ 已实现（参数化） | `MC_TPA_RATE` / `MC_TPA_BREAKPOINT`；roll/pitch 的 P/D 在断点以上线性衰减，yaw 不衰减；测试见 `tpa_test.py` |
+| 11 | **P2c-1 TPA（油门 PID 衰减）** | ✅ 已实现（参数化，仅手动模式） | `MC_TPA_RATE` / `MC_TPA_BREAKPOINT`；roll/pitch 的 P/D 在断点以上线性衰减，yaw 不衰减；测试见 `tpa_test.py`；**自动模式 TPA 待议**（报告 §6 P2c-10，V1~V5 后再定） |
 | 12 | P2c-2 动态滤波 / 陷波 | ⬜ 待做 | 压 D 噪声、降低 30 Hz 双低通滞后 |
 | 13 | P2d 限幅按设计重定 | ✅ 已实现（参数化） | 单一权限参数 `MC_RATE_AUTH`：D=±AUTH、I=±0.4×AUTH，每步刷新；`limits_test.py` 通过；旧的 `MC_RATE_D_MIN/MAX`、`MC_RATE_I_MIN/MAX` 已移除（不再需要调限幅） |
 
@@ -99,7 +99,7 @@ FMT 的"D 限幅 ±0.2↔±0.5"实验只是在移动极限环工作点，根因�
 |---|---|---|---|
 | 0 安全兜底 | 集体推力钳制；停桨只由 disarm 决定；怠速地板 | ✅ | `51c613d7` / `5cad532f` |
 | 1 混控重构 | BF 式 airmode（最小集体平移 + 差动归一化）；电机怠速 | ✅ | `5cad532f` |
-| 2 TPA | 高油门 P/D 衰减（`MC_TPA_*`） | ✅ | `734cad63` |
+| 2 TPA | 高油门 P/D 衰减（`MC_TPA_*`）；**当前仅手动模式生效** | ✅（全模式待议） | `734cad63`；自动模式 TPA 推迟到 V1~V5 验证后（见报告 §6 P2c-10） |
 | 3 D 结构（P2a） | D = 测量值导数 + 60 Hz 双 PT1 | ✅ 飞行验证稳定 | `b6ecce97` / mlogB、C |
 | 4 调参（P1） | P 0.07→0.08→0.09 逐步加；D/TPA 微调；高油门与零油门降落验证 | 🟡 进行中 | 当前 P=0.07/I=0.04/D=0.003(roll)/0.004(pitch) |
 | 5 抗饱和/滤波 | P2b iterm relax；P2c-2 动态滤波/陷波 | ⬜ 待做 | — |
