@@ -74,7 +74,9 @@ static real32_T bf_iterm_factor(int32_T axis, real32_T err, real32_T torque)
     scale = 0.0F;
   }
 
-  if (CONTROL_PARAM.MC_AG_GAIN > 0.0F) {
+  if ((CONTROL_PARAM.MC_AG_GAIN > 0.0F) && (axis != 2)) {
+    /* yaw excluded: boosting yaw I on throttle transients causes a yaw kick
+     * (Betaflight anti-gravity only applies to roll/pitch). */
     real32_T hpf = bf_thr_now - bf_thr_lp;
     real32_T ag = (hpf < 0.0F) ? -hpf : hpf;
     ag *= 10.0F;                    /* 0.1 throttle change -> full boost */

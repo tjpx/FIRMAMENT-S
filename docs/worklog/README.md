@@ -303,6 +303,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-10 | 归档 AG 基线 `mlogI/J`：P=0.06 + D=0.004/0.005，Position/Stabilize 均稳定；mlogJ 含 6 次油门阶跃（dh@+0.5s 0.05~0.93 m）→ 刷 P2b/AG 固件后同动作对照 |
 | 2026-12-10 | 归档 `mlogK/L/M`：K/L（Position/混飞）稳定；**M 为撞击/翻滚**（低油门快速下降后触地，t=1236.4 姿态翻转、电机 2000）→ 非振荡问题，需确认现场情况；三份仍是旧固件（无 P2b/AG 参数） |
 | 2026-12-10 | 开发计划新增 **P3-8 ESC 蜂鸣（DShot beep）通道**：aux 开关触发、仅 disarmed、`MC_ESC_BEEP_EN/CH/HZ`；依赖 `drv_act.c` 未提交改动先合并（报告 §6 P3-8） |
+| 2026-12-10 | **修复 AG yaw 误作用**：mlogN 实测 AG=0.5 抽油门时 yaw −0.37 rad/s（基线 −0.09~−0.11，表现为左摇头）；AG 改为只作用 roll/pitch（`axis != 2`），`iterm_test.py` 覆盖；固件 909,252 B |
 
 ## 6. 关键决策
 
