@@ -4,7 +4,7 @@
 > - FMT-Firmware：`G:\fmt\FMT-Firmware`（master，HEAD `d2683c0`，2026-11-26；控制器为 Simulink 生成代码，
 >   模型信息 `MC Controller v1.0.0 / MC FMS v1.0.0 / CF INS v1.0.0`）
 > - Betaflight：`G:\fmt\betaflight`（master，commit `e0609b0`，2026-08-15）
-> - 事故日志：新上传 `mlog1 (1).bin`（1,029,422 B，sha256 `1fffbd76…`），已解析到 `.analysis/mlog2_out/`；
+> - 事故日志：新上传 `mlog1 (1).bin`（1,029,422 B，sha256 `1fffbd76…`），已解析到 `analysis/mlog2_out/`；
 >   另与 11/09 分析过的旧日志 `mlog1.bin`（`14a3b5fd…`）对照。
 >
 > 结论先行：**FMT 的"低油门冲天"不是单一 bug，而是三层问题叠加：**

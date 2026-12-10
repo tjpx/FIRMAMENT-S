@@ -3,9 +3,9 @@
 import csv, math, sys, struct
 from pathlib import Path
 
-BIN = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('.analysis/mlog3.bin')
+BIN = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('analysis/mlog3.bin')
 CASE = sys.argv[2] if len(sys.argv) > 2 else 'mlog3_out'
-OUT = Path('.analysis') / CASE
+OUT = Path('analysis') / CASE
 
 # ---------- params from header ----------
 data = BIN.read_bytes()

@@ -29,7 +29,7 @@ build
 cconfig.h
 .cortex-debug*
 # local scratch / IDE / machine-specific config
-.analysis/
+analysis/
 .vs/
 sysconfig.toml
 

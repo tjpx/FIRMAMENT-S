@@ -38,7 +38,7 @@
 3. P3-7 runaway（先"只检测"）→ P3-4 anti-gravity 等长期项；
 4. 手改的生成代码（airmode/TPA/P2a）同步到 Simulink 模型 `G:\fmt\FMT-Model`，避免重新生成被覆盖。
 
-**工作区约定**：`.analysis/`、`.vs/`、`sysconfig.toml` 已加入 `.gitignore`（临时产物/本机配置不提交）；
+**工作区约定**：`analysis/`、`.vs/`、`sysconfig.toml` 已加入 `.gitignore`（临时产物/本机配置不提交）；
 飞行日志归档在 `docs/worklog/logs/`（`.gitignore` 忽略 `*.bin`，用 `git add -f`）。
 
 ## 1. 目标与范围
@@ -258,6 +258,6 @@ if MC_SAFE_COL_LIMIT_EN:
 - 分析报告：[FMT_vs_Betaflight_acro_report.md](FMT_vs_Betaflight_acro_report.md)（§4.1 限幅设计原则，§6 实施计划）
 - 飞行日志归档：[logs/README.md](logs/README.md)（原始 bin + sha256 + 参数 + 发现）
 - 分析脚本：[tools/](tools/)（`dump_mlog.py`、`mlog_generic.py`、`osc_analyze.py`）
-- 事故日志解析：`.analysis/mlog2_out/`（`mlog1 (1).bin`）、`.analysis/mlog3_out/`、`.analysis/mlog10_out/`、`.analysis/mlog4_out/`
+- 事故日志解析：`analysis/mlog2_out/`（`mlog1 (1).bin`）、`analysis/mlog3_out/`、`analysis/mlog10_out/`、`analysis/mlog4_out/`
 - 验证脚本：`mixer_test.py`、`guard_test.py`、`tpa_test.py`
 - Betaflight 对照源码：`G:\fmt\betaflight`（commit `e0609b0`）

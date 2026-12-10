@@ -16,7 +16,7 @@ description: 'Use when changing the FMT acro control loop in G:\fmt\FMT-Firmware
 | `docs/worklog/logs/` | 原始飞行日志 + `README.md`（sha256/参数/飞行概况/发现） |
 | `docs/worklog/tools/` | 日志脚本：`dump_mlog.py`、`mlog_generic.py`、`osc_analyze.py` |
 | `docs/worklog/*_test.py` | 性质测试：`mixer_test.py`、`guard_test.py`、`tpa_test.py` |
-| `.analysis/` | 临时产物（不提交 git） |
+| `analysis/` | 临时产物（不提交 git） |
 | `src/model/control/mc_controller/control_interface.c` | 参数表、守卫函数、日志总线 |
 | `src/model/control/mc_controller/lib/Controller.c` | Simulink 生成代码（手改处有 `PATCH (hand-edit)` 注释） |
 | `src/model/control/mc_controller/lib/Controller_types.h` | `CONTROL_PARAM` 结构体 |
@@ -44,7 +44,7 @@ description: 'Use when changing the FMT acro control loop in G:\fmt\FMT-Firmware
 1. 用户给附件路径 → 复制到 `docs/worklog/logs/`，命名 `mlogN_<tag>_<yyyymmdd>.bin`
    （tag 用参数/现象：crash / p010 / p007 / highthr / newfw）。
 2. 计算 sha256 + 大小（`Get-FileHash` 或 Python），核对与附件一致。
-3. 解析：`python docs/worklog/tools/dump_mlog.py <bin> .analysis/mlogN_out`，再用
+3. 解析：`python docs/worklog/tools/dump_mlog.py <bin> analysis/mlogN_out`，再用
    `mlog_generic.py`（参数/时间线/电机）、`osc_analyze.py <out> <t0> <t1>`（频率/包络）。
 4. 更新 `docs/worklog/logs/README.md`：清单行（文件/sha/size/日期/参数/飞行概况/关键发现）、趋势表、完整 sha256 段。
 5. 更新 worklog 状态表（P1 调参行）与变更日志。
@@ -62,7 +62,7 @@ description: 'Use when changing the FMT acro control loop in G:\fmt\FMT-Firmware
 ## 4. Git 版本管理约定
 
 - 只提交本次相关文件；用户自有改动（如 `target/sieon/s1/drivers/drv_act.c`）保持未暂存，除非明确要求。
-- 不提交 `.analysis/`、`.vs/`、`sysconfig.toml`；日志用 `git add -f`。
+- 不提交 `analysis/`、`.vs/`、`sysconfig.toml`；日志用 `git add -f`。
 - 提交信息：`area: summary`（如 `control:` / `docs:`），正文写动机、实现要点、测试证据、参数默认值。
 - 提交信息含特殊字符时写临时文件用 `git commit -F`，避免 PowerShell 引号解析问题。
 - 中文文档：**UTF-8 with BOM**；用 write/edit 工具写，**不要**用 PowerShell 文本管道 roundtrip
