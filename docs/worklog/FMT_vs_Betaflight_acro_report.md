@@ -406,8 +406,9 @@ I 项有抗饱和；D 作用在测量值（陀螺）上并配陷波/低通；调
 ### P2b — I 项抗饱和
 
 9. **已实现（2026-12-10）**：`bf_iterm_factor()`（`Controller.c`）——setpoint 型 iterm relax
-   （按速率指令斜率淡化 I，`MC_ITM_RELAX` 0~1，默认 0=关）+ 饱和冻结（扭矩 ≥ AUTH 且误差同向时停止累积）+
-   AG 共用通路；数学测试 `iterm_test.py` 通过。建议首次 `MC_ITM_RELAX=0.5`，一次只开一个功能。
+   （按速率指令斜率淡化 I，`MC_ITM_RELAX` 0~1，默认 0=关）+ 饱和冻结（`MC_ITM_WINDUP_EN` 默认 1，
+   扭矩 ≥ AUTH 且误差同向时停止累积；设 0 可做纯旧对照）+ AG 共用通路；数学测试 `iterm_test.py` 通过。
+   建议首次 `MC_ITM_RELAX=0.5`，一次只开一个功能。
 
 ### P2c — 动态滤波/陷波
 

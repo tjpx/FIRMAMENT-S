@@ -289,6 +289,7 @@ typedef struct {
   real32_T MC_TPA_BREAKPOINT;
   real32_T MC_ITM_RELAX;
   real32_T MC_AG_GAIN;
+  uint8_T MC_ITM_WINDUP_EN;
 } struct_YUVwBtBTzwKJDzRziwWpiH;
 
 #endif

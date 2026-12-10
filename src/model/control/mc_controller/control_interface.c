@@ -86,6 +86,8 @@ static param_t __param_list[] = {
      * P3-4: anti-gravity gain (0=off). Both default off for safe rollout. */
     PARAM_FLOAT(MC_ITM_RELAX, 0.0),
     PARAM_FLOAT(MC_AG_GAIN, 0.0),
+    /* P2b anti-windup switch: 1 = freeze I at the authority limit (default) */
+    PARAM_UINT8(MC_ITM_WINDUP_EN, 1),
 };
 PARAM_GROUP_DEFINE(CONTROL, __param_list);
 
@@ -173,6 +175,7 @@ static void init_parameter(void)
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_TPA_BREAKPOINT), &CONTROL_PARAM.MC_TPA_BREAKPOINT));
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_ITM_RELAX), &CONTROL_PARAM.MC_ITM_RELAX));
     FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_AG_GAIN), &CONTROL_PARAM.MC_AG_GAIN));
+    FMT_CHECK(param_link_variable(PARAM_GET(CONTROL, MC_ITM_WINDUP_EN), &CONTROL_PARAM.MC_ITM_WINDUP_EN));
 }
 
 /* ---------------------------------------------------------------------------

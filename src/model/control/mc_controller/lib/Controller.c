@@ -68,8 +68,9 @@ static real32_T bf_iterm_factor(int32_T axis, real32_T err, real32_T torque)
     scale *= 1.0F - CONTROL_PARAM.MC_ITM_RELAX * r;
   }
 
-  if (((torque >= CONTROL_PARAM.MC_RATE_D_MAX) && (err > 0.0F)) ||
-      ((torque <= CONTROL_PARAM.MC_RATE_D_MIN) && (err < 0.0F))) {
+  if ((CONTROL_PARAM.MC_ITM_WINDUP_EN != 0U) &&
+      (((torque >= CONTROL_PARAM.MC_RATE_D_MAX) && (err > 0.0F)) ||
+       ((torque <= CONTROL_PARAM.MC_RATE_D_MIN) && (err < 0.0F)))) {
     scale = 0.0F;
   }
 
@@ -127,7 +128,8 @@ struct_YUVwBtBTzwKJDzRziwWpiH CONTROL_PARAM = {
   0.5F,
   1350.0F,
   0.0F,
-  0.0F
+  0.0F,
+  1U
 } ;                                    /* Variable: CONTROL_PARAM
                                         * Referenced by:
                                         *   '<S109>/hover_throttle'

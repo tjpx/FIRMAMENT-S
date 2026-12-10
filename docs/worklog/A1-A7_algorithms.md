@@ -579,7 +579,8 @@ if (MC_AG_GAIN > 0) {
 I_in = Ki * LP30(e) * scale;
 ```
 
-参数：`MC_ITM_RELAX`（0~1，默认 **0 = 关**）、`MC_AG_GAIN`（0~1，默认 **0 = 关**）。
+参数：`MC_ITM_RELAX`（0~1，默认 **0 = 关**）、`MC_AG_GAIN`（0~1，默认 **0 = 关**）、
+`MC_ITM_WINDUP_EN`（uint8，默认 **1 = 开**，设 0 可做"纯旧行为"对照）。
 建议首次：`MC_ITM_RELAX=0.5`、`MC_AG_GAIN=0.5`，一次只开一个。
 
 ### A8.3 BF / PX4 / AP 对照

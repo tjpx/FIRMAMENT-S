@@ -75,7 +75,7 @@
 | 7 | P1 调参（P/I/D 与限幅） | 🟡 稳定边界已确认 | **P=0.07 稳定、P=0.08 发散**（mlogD：RMS 0.10→3.86）→ 退回 0.07；mlogE（P=0.07、Stabilize、full-stick 温和机动）稳定有界（RMS ≤1.39、0% 到 2000）。D 仍 0.003/0.004 未升。下一步：升 D（0.004/0.005）或加大机动强度压边界 |
 | 8 | P1.5 日志增强 | ⬜ 待做 | Control 总线加 `rate_cmd/rate_est/torque/corr/scale` |
 | 9 | **P2a D 结构：纯陀螺导数 + dterm 滤波** | ✅ 已实现并验证 | D 改测量值导数 + 60 Hz 双 PT1（`Controller.c` PATCH 注释）；`dterm_test.py` 通过（阶跃不撞 D、D 与 dω/dt 相关 −0.998）；mlogB/C 用 D=0.003/0.004 实测稳定 |
-| 10 | P2b iterm relax / 抗饱和 | ✅ 已实现（默认关） | `MC_ITM_RELAX`（0~1，默认 0）+ 饱和冻结 I（AUTH 阈值）；`iterm_test.py` 通过；建议首次 0.5 |
+| 10 | P2b iterm relax / 抗饱和 | ✅ 已实现（relax/AG 默认关，windup 默认开） | `MC_ITM_RELAX`（0~1，默认 0）、`MC_ITM_WINDUP_EN`（默认 1）、`MC_AG_GAIN`（0~1，默认 0）；`iterm_test.py` 通过；严格旧对照：`MC_ITM_WINDUP_EN=0` |
 | 11 | **P2c-1 TPA（油门 PID 衰减）** | ✅ 已实现（参数化，仅手动模式） | `MC_TPA_RATE` / `MC_TPA_BREAKPOINT`；roll/pitch 的 P/D 在断点以上线性衰减，yaw 不衰减；测试见 `tpa_test.py`；**自动模式 TPA 待议**（报告 §6 P2c-10，V1~V5 后再定） |
 | 12 | P2c-2 动态滤波 / 陷波 | ⬜ 待做 | 压 D 噪声、降低 30 Hz 双低通滞后 |
 | 13 | P2d 限幅按设计重定 | ✅ 已实现（参数化） | 单一权限参数 `MC_RATE_AUTH`：D=±AUTH、I=±0.4×AUTH，每步刷新；`limits_test.py` 通过；旧的 `MC_RATE_D_MIN/MAX`、`MC_RATE_I_MIN/MAX` 已移除（不再需要调限幅） |
@@ -184,7 +184,7 @@ I 项本身未进日志；`mlogE/mlogC` 回中段平均角速率仅 ~0.01 rad/s�
 
 | 优先级 | 项 | 内容 | 依赖 / 风险 | 预计 |
 |---|---|---|---|---|
-| 1 | ~~**P2b iterm relax / 抗饱和**~~ ✅ 已实现（默认关） | `MC_ITM_RELAX` + 饱和冻结 I；`iterm_test.py` | 建议首次 0.5 | S–M |
+| 1 | ~~**P2b iterm relax / 抗饱和**~~ ✅ 已实现 | `MC_ITM_RELAX`（默认 0）+ `MC_ITM_WINDUP_EN`（默认 1）+ `iterm_test.py` | 严格旧对照：windup 设 0 | S–M |
 | 2 | **P2c-2 动态滤波 / 陷波** | dterm 滤波参数化；sensor_hub 150~250 Hz 静态陷波；替换 30 Hz 双低通 | 需频谱数据 | M–L |
 | 3 | **P2d 延伸：总力矩钳位** | 对 `P+I+D+FF` 求和钳 ±AUTH（BF `pidSumLimit` 等价）→ 评估 D 单项限幅去留（P2d-14） | 与 P2b 相关；验证 airmode 平移不变 | S–M |
 | 4 | ~~**P3-4 anti-gravity**~~ ✅ 已实现（默认关） | `MC_AG_GAIN`（PT1 5 Hz 高通 × (1−thr)）；`iterm_test.py` | 需 V5 无 AG 基线对照 | M |
@@ -221,6 +221,7 @@ I 项本身未进日志；`mlogE/mlogC` 回中段平均角速率仅 ~0.01 rad/s�
 | `MC_TPA_BREAKPOINT` | float | 1350 | TPA 起始油门（µs）；低于此值不衰减 |
 | `MC_ITM_RELAX` | float | 0 | P2b iterm relax 强度（0~1，0=关）；按速率指令斜率淡化 I |
 | `MC_AG_GAIN` | float | 0 | P3-4 anti-gravity 增益（0~1，0=关）；油门瞬变时放大 I |
+| `MC_ITM_WINDUP_EN` | uint8 | 1 | P2b 饱和冻结 I 的开关（1=开）；0 = 关掉，用于"旧行为"对照 |
 | `MC_RATE_AUTH` | float | 0.5 | **P2d 单一权限参数**：D 限幅 = ±AUTH，I 限幅 = ±0.4×AUTH，自动推导，不再单独调限幅 |
 
 - 参数按名字管理，运行时 `param set` / `param load` 即时生效，`param save` 固化；
@@ -294,7 +295,8 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-09 | 归档 `mlogE_stable_p007_20261209.bin`：P=0.07 + D=0.003/0.004（未升）、Stabilize、19 s 温和 full-stick 机动 → 稳定有界（RMS ≤1.39、0% 到 2000、差动 ≤127 µs），disarm 正常 |
 | 2026-12-10 | 新增 A1~A7 算法详解文档（旧/新代码、BF/PX4/AP 对照、前后数据、反证）；记录 TPA 仅手动模式并推迟全模式 TPA 到 V1~V5 后 |
 | 2026-12-10 | 开发计划新增 P2d-14：**D 单项限幅是 FMT 独有**（BF/PX4/AP 均无），待补总力矩钳位后评估去留；本轮不做 |
-| 2026-12-10 | **实现 P2b + P3-4**：`MC_ITM_RELAX`（setpoint relax）+ 饱和冻结 I + `MC_AG_GAIN`（PT1 5 Hz 高通 ×(1−thr) 放大 I）；默认均 0（关）；`iterm_test.py` 通过；固件 909,004 B |
+| 2026-12-10 | **实现 P2b + P3-4**：`MC_ITM_RELAX`（setpoint relax）+ 饱和冻结 I + `MC_AG_GAIN`（PT1 5 Hz 高通 ×(1−thr) 放大 I）；默认 relax/AG=0、windup=1；`iterm_test.py` 通过 |
+| 2026-12-10 | 新增 `MC_ITM_WINDUP_EN`（默认 1）：可关闭饱和冻结，用于"旧固件行为"严格对照；固件 909,236 B |
 
 ## 6. 关键决策
 
