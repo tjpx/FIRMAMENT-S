@@ -72,7 +72,7 @@
 | 4 | P0-4 status=2 怠速 1150 µs 参数化 | ⏸ 模型侧 | 生成代码 `Controller.c:2430` |
 | 5 | **模型侧：BF 式 airmode（QuadX）** | ✅ 已实现（手改生成代码） | 最小集体平移、差动按 range 归一化、`MC_AIRMODE` 门控 |
 | 6 | **BF 式电机怠速** | ✅ 已实现（参数化） | `MC_MOTOR_IDLE`，默认 1055 µs（≈BF 5.5%） |
-| 7 | P1 调参（P/I/D 与限幅） | 🟡 室外暴露边界 | 室内 P=0.07 稳定、P=0.08 发散（mlogD）；**室外 mlogF/G：风激发 5~8 Hz roll 自激**（回中 RMS 1.5~1.75、峰值 7.67，差动 287~315 µs）→ 边界不够，下一步 P→0.06 或 D→0.004/0.005 |
+| 7 | P1 调参（P/I/D 与限幅） | 🟢 室外验证通过 | **P=0.06 室外稳定**（mlogH：38 s、RMS 0.41、峰值 1.81、无自激、差动 ≤121 µs）；P=0.07 室外 5~8 Hz 自激（mlogF/G）。下一步可加 D（0.004/0.005）恢复响应，再刷 P2b/AG 固件做对照 |
 | 8 | P1.5 日志增强 | ⬜ 待做 | Control 总线加 `rate_cmd/rate_est/torque/corr/scale` |
 | 9 | **P2a D 结构：纯陀螺导数 + dterm 滤波** | ✅ 已实现并验证 | D 改测量值导数 + 60 Hz 双 PT1（`Controller.c` PATCH 注释）；`dterm_test.py` 通过（阶跃不撞 D、D 与 dω/dt 相关 −0.998）；mlogB/C 用 D=0.003/0.004 实测稳定 |
 | 10 | P2b iterm relax / 抗饱和 | ✅ 已实现（relax/AG 默认关，windup 默认开） | `MC_ITM_RELAX`（0~1，默认 0）、`MC_ITM_WINDUP_EN`（默认 1）、`MC_AG_GAIN`（0~1，默认 0）；`iterm_test.py` 通过；严格旧对照：`MC_ITM_WINDUP_EN=0` |
@@ -298,6 +298,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-10 | **实现 P2b + P3-4**：`MC_ITM_RELAX`（setpoint relax）+ 饱和冻结 I + `MC_AG_GAIN`（PT1 5 Hz 高通 ×(1−thr) 放大 I）；默认 relax/AG=0、windup=1；`iterm_test.py` 通过 |
 | 2026-12-10 | 新增 `MC_ITM_WINDUP_EN`（默认 1）：可关闭饱和冻结，用于"旧固件行为"严格对照；固件 909,236 B |
 | 2026-12-10 | 归档室外日志 `mlogF/G_outdoor_20261210.bin`：**5~8 Hz roll 自激**（回中 RMS 1.54~1.75、峰值 7.67，差动 287~315 µs）→ 确认是速率环边界问题被室外风激发；下一步 P 0.06 或 D 加大 |
+| 2026-12-10 | 归档 `mlogH_p006_outdoor_20261210.bin`：**P=0.06 室外稳定**（38 s、RMS 0.41、峰值 1.81、无自激、差动 121 µs）→ 室外边界解决；下一步加 D 恢复响应 |
 
 ## 6. 关键决策
 
