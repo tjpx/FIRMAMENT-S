@@ -1,4 +1,4 @@
-# A1~A7 算法详解（旧实现 → 新实现 → BF/PX4/AP 对照 → 前后数据）
+# A1~A9 算法详解（旧实现 → 新实现 → BF/PX4/AP 对照 → 前后数据）
 
 > 本文是 [README.md](README.md) §2.5 的展开版，所有行号基于当前分支
 > （`target/sieon/s1`，Controller.c 4879 行、control_interface.c 384 行）。
@@ -550,6 +550,83 @@ CONTROL_PARAM.MC_RATE_I_MAX = +MC_RATE_I_FRACTION * auth;
 
 ---
 
+## A8 I 项抗饱和 + iterm relax（P2b，2026-12-10）
+
+### A8.1 问题
+
+饱和（差动顶到电机/怠速地板）或快速打杆时，I 项仍按 `Ki·e·dt` 累积：
+- 饱和期间 windup，回中后 I 缓慢卸载 → 漂移/回弹；
+- 打杆瞬间 e 很大，I 抢在 P/D 前面累积 → 机动后"拖尾"。
+
+### A8.2 算法（`Controller.c` 的 `bf_iterm_factor()`）
+
+```c
+scale = 1;
+/* ① setpoint relax：按速率指令的斜率淡化 I */
+if (MC_ITM_RELAX > 0) {
+    r = min(1, |d(rate_cmd)/dt| * 0.02);      /* 50 rad/s² → 全放松 */
+    scale *= 1 - MC_ITM_RELAX * r;
+}
+/* ② anti-windup：输出已到权限上限且误差仍同向 → 冻结 I */
+if ((torque >= AUTH && err > 0) || (torque <= -AUTH && err < 0))
+    scale = 0;
+/* ③ anti-gravity（A9）：油门瞬变时放大 I */
+if (MC_AG_GAIN > 0) {
+    hpf = thr - lp5(thr);                     /* PT1 5 Hz 高通 */
+    ag  = min(1, |hpf| * 10);                 /* 0.1 油门变化 → 满增益 */
+    scale *= 1 + MC_AG_GAIN * ag * (1 - thr); /* 接近满油门时淡出 */
+}
+I_in = Ki * LP30(e) * scale;
+```
+
+参数：`MC_ITM_RELAX`（0~1，默认 **0 = 关**）、`MC_AG_GAIN`（0~1，默认 **0 = 关**）。
+建议首次：`MC_ITM_RELAX=0.5`、`MC_AG_GAIN=0.5`，一次只开一个。
+
+### A8.3 BF / PX4 / AP 对照
+
+| 飞控 | 机制 |
+|---|---|
+| **BF** | `iterm_relax`（SETPOINT/GYRO/ROTATION 三种，按 P 项或陀螺斜率淡化 I）+ `iterm_windup`（I 限幅 80% 总和限幅） |
+| **PX4** | 饱和时停止积分（`_rate_int` 抗饱和）+ `MC_RR_INT_LIM` 硬限幅 |
+| **APM** | `AC_PID` 的 I 限幅 + `ILMI`（泄漏最小）+ 饱和处理 |
+
+### A8.4 验证与反证
+
+- 数学：`iterm_test.py`（relax 斜率、饱和冻结、误差卸载时恢复）；
+- 飞行：悬停打杆→回中，看是否漂移；长时间饱和（低油门大差动）后释放，看是否回弹；
+- **为什么默认关**：属于行为改变，需与现有基线对比后再启用；
+- **为什么用 AUTH 作饱和阈值**：它暂时代理 BF 的 `pidSumLimit`（P2d 还没做总幅钳位）；
+- **为什么不改 I 限幅**：P2d 已把它收敛为 `±0.4×AUTH`，抗饱和是"停止累积"，两者互补。
+
+## A9 anti-gravity（P3-4，2026-12-10）
+
+### A9.1 问题
+
+FMT 没有 AG：油门快速变化时 I 项按固定 Ki 慢慢补偿 → 推油掉高、收油回弹（`V5` 要量的就是它）。
+
+### A9.2 算法
+
+与 A8 的 ③ 共用（`MC_AG_GAIN`）：油门经 PT1 5 Hz 低通得到 `lp5`，高通 `hpf = thr − lp5`；
+`ag = min(1, |hpf|·10)`；I 增益乘以 `1 + MC_AG_GAIN·ag·(1−thr)`。
+- 油门上升 → `hpf > 0` → I 加速累积 → 更快补掉高；
+- 油门下降 → `hpf < 0` → 同样放大（对称），但乘 `(1−thr)`，接近满油门时几乎不生效；
+- 为什么用 I 而不是 P：AG 的目的是"快速配平"，P 放大反而增加振荡风险。
+
+### A9.3 BF / PX4 / AP 对照
+
+| 飞控 | 机制 |
+|---|---|
+| **BF** | `anti_gravity_gain`（默认 80）+ 油门导数 PT2 5 Hz 滤波；加速 I（新版也 boost P） |
+| **PX4** | 无 AG；用 `MPC_THR_HOVER` / 推力模型 + 垂直速度环 |
+| **APM** | 无 AG；`MOT_THST_EXPO` + `ATC_THR_MIX` 处理油门/姿态混合 |
+
+### A9.4 验证与反证
+
+- 台架/飞行：V5 油门阶跃（≥5 m），对比开/关 AG 的掉高与回弹；
+- **为什么 5 Hz**：油门阶跃的主要能量在 1~5 Hz，5 Hz 低通能提取"瞬变"而不放大噪声；
+- **为什么 `(1−thr)` 权重**：高油门时推力余量大、掉高不明显，且 AG 放大会增加饱和风险；
+- **为什么默认关**：先采 V5 无 AG 基线，再开 AG 对照（控制变量）。
+
 ## 附录 A：当前基线参数（2026-12-09）
 
 | 参数 | 值 | 说明 |
@@ -561,6 +638,8 @@ CONTROL_PARAM.MC_RATE_I_MAX = +MC_RATE_I_FRACTION * auth;
 | `MC_AIRMODE` | 1 | 最小平移（A1） |
 | `MC_MOTOR_IDLE` | 1055 | 怠速地板（A2） |
 | `MC_TPA_RATE` / `MC_TPA_BREAKPOINT` | 0.8 / 1280 | 高油门衰减（A4） |
+| `MC_ITM_RELAX` | 0（建议 0.5） | iterm relax（A8） |
+| `MC_AG_GAIN` | 0（建议 0.5） | anti-gravity（A9） |
 | `MC_SAFE_COL_LIMIT_EN` | 1 | 推力 ≤ 指令（A3） |
 
 ## 附录 B：测试脚本

@@ -405,7 +405,9 @@ I 项有抗饱和；D 作用在测量值（陀螺）上并配陷波/低通；调
 
 ### P2b — I 项抗饱和
 
-9. 加 setpoint 型 iterm relax（BF `pid.c:843-877` 可仿写）；或至少低油门/饱和时冻结 I 积累。
+9. **已实现（2026-12-10）**：`bf_iterm_factor()`（`Controller.c`）——setpoint 型 iterm relax
+   （按速率指令斜率淡化 I，`MC_ITM_RELAX` 0~1，默认 0=关）+ 饱和冻结（扭矩 ≥ AUTH 且误差同向时停止累积）+
+   AG 共用通路；数学测试 `iterm_test.py` 通过。建议首次 `MC_ITM_RELAX=0.5`，一次只开一个功能。
 
 ### P2c — 动态滤波/陷波
 
@@ -462,7 +464,7 @@ I 项有抗饱和；D 作用在测量值（陀螺）上并配陷波/低通；调
 | P3-1 | **Control 日志总线** | 可观测：`rate_cmd / rate_est / torque(P/I/D/FF) / corr / scale` | `control_interface.c` 加 `MLOG_BUS`，在控制环内填充；建议 100 Hz（500 Hz 全量会压爆 80 KB 缓冲） | — | 日志能看到 D 是否饱和、力矩余量、corr/scale 是否触发 |
 | P3-2 | **iterm relax / 抗饱和**（P2b） | 打杆/饱和时防 I windup | `Controller.c` 的 I 项输入乘 relax factor（setpoint 高通，BF `pid.c:843-877`） | `MC_ITM_RELAX` 0/1、cutoff | 打杆回中后不漂、不反弹；饱和后姿态无慢偏 |
 | P3-3 | **动态滤波 / 陷波**（P2c-2） | 压 D 噪声、降低 30 Hz 双低通滞后 | `Controller.c` dterm 滤波链参数化；`sensor_hub.c` 加静态陷波（150~250 Hz） | `MC_DTERM_LPF_HZ`、`MC_NOTCH_HZ` | 频谱中 D 噪声不被放大；7~8 Hz 余量增加 |
-| P3-4 | **anti-gravity** | 油门突变时加速 I，减少掉高/点头 | `Controller.c`：throttle 导数 PT2 + I 加速（BF 0.34 系数），yaw 不作用 | `MC_AG_GAIN`（默认 0=关） | 油门阶跃：高度波动减小、I 不振荡 |
+| P3-4 | **anti-gravity** ✅ 已实现（默认关） | 油门突变时加速 I，减少掉高/点头 | `Controller.c`：throttle PT1 5 Hz 高通 + I 加速（`bf_iterm_factor`） | `MC_AG_GAIN`（默认 0=关，建议 0.5） | 油门阶跃：高度波动减小、I 不振荡 |
 | P3-5 | **RC smoothing + expo / rates** | 打杆平滑、手感曲线 | `pilot_cmd.c`/FMS 侧 PT1/PT3；FMS Acro/Stabilize 加 expo/super rate（BF `rc.c:190-208`） | `MC_RC_SMOOTH_HZ`、`MC_RC_EXPO` | 阶跃响应平滑、D 冲击消失、手感可调 |
 | P3-6 | **推力线性化**（MOT_THST_EXPO 类） | 减小对象增益随油门变化，补 TPA | QuadX 混控输入前加曲线（`throttle^expo` 类映射） | `MC_THRST_EXPO`（0~1，0=关） | 各油门段环路增益更均匀，TPA 需求下降 |
 | P3-7 | **runaway / crash recovery** | 自动 disarm / 恢复 | 需 FMS 侧 disarm API（当前无）；BF `fc/core.c:1322-1358` 可参考 | `MC_RUNAWAY_EN`（默认 0） | 台架+仿真验证误触发率；真机首飞谨慎 |

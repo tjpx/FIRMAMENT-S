@@ -38,6 +38,53 @@ real32_T w_est_C_mPs;                  /* '<S114>/Signal Copy1' */
 static real32_T bf_dterm_g1[3];
 static real32_T bf_dterm_g2[3];
 
+/* PATCH (hand-edit): P2b iterm relax / anti-windup and P3-4 anti-gravity. */
+static real32_T bf_cmd_prev_i[3];   /* previous rate command, for setpoint relax */
+static real32_T bf_thr_lp;          /* PT1 5 Hz filtered throttle, for anti-gravity */
+static real32_T bf_thr_now;         /* throttle used by the mixer this step */
+
+/*
+ * Per-axis I-term multiplier (0..1+):
+ *  - iterm relax: fade the I input while the rate setpoint changes quickly
+ *    (Betaflight iterm_relax, setpoint type); MC_ITM_RELAX=0 disables it.
+ *  - anti-windup: freeze I when the axis torque is already at the authority
+ *    limit and the error still pushes further (AUTH is our pidSumLimit proxy).
+ *  - anti-gravity: boost I gain during throttle transients; the throttle
+ *    high-pass is PT1 5 Hz and the boost fades out near full throttle
+ *    (MC_AG_GAIN=0 disables it).
+ */
+static real32_T bf_iterm_factor(int32_T axis, real32_T err, real32_T torque)
+{
+  real32_T scale = 1.0F;
+  real32_T dcmd = (rate_cmd_B_radPs[axis] - bf_cmd_prev_i[axis]) * 500.0F;
+  bf_cmd_prev_i[axis] = rate_cmd_B_radPs[axis];
+
+  if (CONTROL_PARAM.MC_ITM_RELAX > 0.0F) {
+    real32_T r = (dcmd < 0.0F) ? -dcmd : dcmd;
+    r *= 0.02F;                     /* 50 rad/s^2 of setpoint slope -> full relax */
+    if (r > 1.0F) {
+      r = 1.0F;
+    }
+    scale *= 1.0F - CONTROL_PARAM.MC_ITM_RELAX * r;
+  }
+
+  if (((torque >= CONTROL_PARAM.MC_RATE_D_MAX) && (err > 0.0F)) ||
+      ((torque <= CONTROL_PARAM.MC_RATE_D_MIN) && (err < 0.0F))) {
+    scale = 0.0F;
+  }
+
+  if (CONTROL_PARAM.MC_AG_GAIN > 0.0F) {
+    real32_T hpf = bf_thr_now - bf_thr_lp;
+    real32_T ag = (hpf < 0.0F) ? -hpf : hpf;
+    ag *= 10.0F;                    /* 0.1 throttle change -> full boost */
+    if (ag > 1.0F) {
+      ag = 1.0F;
+    }
+    scale *= 1.0F + CONTROL_PARAM.MC_AG_GAIN * ag * (1.0F - bf_thr_now);
+  }
+  return scale;
+}
+
 /* Exported block parameters */
 struct_YUVwBtBTzwKJDzRziwWpiH CONTROL_PARAM = {
   1.4F,
@@ -78,7 +125,9 @@ struct_YUVwBtBTzwKJDzRziwWpiH CONTROL_PARAM = {
   0.5F,
   1U,
   0.5F,
-  1350.0F
+  1350.0F,
+  0.0F,
+  0.0F
 } ;                                    /* Variable: CONTROL_PARAM
                                         * Referenced by:
                                         *   '<S109>/hover_throttle'
@@ -4591,12 +4640,30 @@ void Controller_step(void)
    *  Constant: '<S70>/gain3'
    *  DiscreteIntegrator: '<S67>/Discrete-Time Integrator5'
    */
+  /* PATCH: throttle for anti-gravity (5 Hz PT1 high-pass) */
+  {
+    real32_T bf_thr = rtb_Switch;
+    if (bf_thr < 0.0F) {
+      bf_thr = 0.0F;
+    } else if (bf_thr > 1.0F) {
+      bf_thr = 1.0F;
+    }
+    bf_thr_now = bf_thr;
+    bf_thr_lp += (bf_thr - bf_thr_lp) * 0.06283185F; /* 2*pi*5 Hz * 2 ms */
+  }
+
   rtb_Add3 = CONTROL_PARAM.MC_ROLLRATE_I *
-    Controller_DW.DiscreteTimeIntegrator5_DSTATE[0];
+    Controller_DW.DiscreteTimeIntegrator5_DSTATE[0] *
+    bf_iterm_factor(0, Controller_DW.DiscreteTimeIntegrator5_DSTATE[0],
+                    rtb_Sum[0]);
   rtb_att_error_B_rad_idx_1 = CONTROL_PARAM.MC_PITCHRATE_I *
-    Controller_DW.DiscreteTimeIntegrator5_DSTATE[1];
+    Controller_DW.DiscreteTimeIntegrator5_DSTATE[1] *
+    bf_iterm_factor(1, Controller_DW.DiscreteTimeIntegrator5_DSTATE[1],
+                    rtb_Sum[1]);
   rtb_att_error_B_rad_idx_0 = CONTROL_PARAM.MC_YAWRATE_I *
-    Controller_DW.DiscreteTimeIntegrator5_DSTATE[2];
+    Controller_DW.DiscreteTimeIntegrator5_DSTATE[2] *
+    bf_iterm_factor(2, Controller_DW.DiscreteTimeIntegrator5_DSTATE[2],
+                    rtb_Sum[2]);
 
   /* Outport: '<Root>/Control_Out' incorporates:
    *  BusAssignment: '<S1>/Bus Assignment'

@@ -287,6 +287,8 @@ typedef struct {
   uint8_T MC_AIRMODE;
   real32_T MC_TPA_RATE;
   real32_T MC_TPA_BREAKPOINT;
+  real32_T MC_ITM_RELAX;
+  real32_T MC_AG_GAIN;
 } struct_YUVwBtBTzwKJDzRziwWpiH;
 
 #endif
