@@ -104,7 +104,7 @@ FMT 的"D 限幅 ±0.2↔±0.5"实验只是在移动极限环工作点，根因�
 | 4 调参（P1） | P 0.07→0.08→0.09 逐步加；D/TPA 微调；高油门与零油门降落验证 | 🟡 进行中 | 当前 P=0.07/I=0.04/D=0.003(roll)/0.004(pitch) |
 | 5 抗饱和/滤波 | P2b iterm relax ✅（默认关）；P2c-2 动态滤波/陷波 | 🟡 部分完成 | `MC_ITM_RELAX` + 饱和冻结；滤波待做 |
 | 6 限幅重定 | P2d：单一权限参数自动推导 D/I 限幅；**D 单项限幅去留待议**（FMT 独有，等总幅钳位后评估） | ✅（延伸待议） | `MC_RATE_AUTH`（D=±AUTH、I=±0.4×AUTH），`limits_test.py`；报告 §6 P2d-14 |
-| 7 长期可选 | 日志总线 P1.5、**anti-gravity ✅（默认关）**、RC smoothing/rates、推力线性化、runaway/crash recovery | 🟡 部分完成 | AG：`MC_AG_GAIN`（0~1，默认 0）；其余见报告 §6 P3 |
+| 7 长期可选 | 日志总线 P1.5、**anti-gravity ✅（默认关）**、RC smoothing/rates、推力线性化、runaway/crash recovery、**ESC 蜂鸣（DShot beep）** | 🟡 部分完成 | AG：`MC_AG_GAIN`（0~1，默认 0）；ESC 蜂鸣见报告 §6 P3-8；其余见 P3 |
 
 **当前基线参数**：`P=0.07`、`I=0.04`、`D=0.003(roll)/0.004(pitch)`、`MC_RATE_AUTH=0.5`
 （D 限幅 ±0.5、I 限幅 ±0.2 自动推导）、
@@ -193,6 +193,7 @@ I 项本身未进日志；`mlogE/mlogC` 回中段平均角速率仅 ~0.01 rad/s�
 | 7 | **P3-7 runaway / crash recovery** | 先"只检测不动作"（方案 C），再启 disarm | 需 FMS disarm API（gcs_cmd 1002）；误触发风险 | M–L |
 | 8 | **TPA 全模式** | 方案 A/B/C（报告 §6 P2c-10） | V1~V5 后决策 | S–M |
 | 9 | P3-1 日志总线（P1.5） | Control bus 100 Hz：rate_cmd/rate_est/torque/corr/scale | **用户暂缓**；后续复盘工具 | S |
+| 10 | **P3-8 ESC 蜂鸣通道（DShot beep）** | aux 开关触发 4 路电调发声；仅 disarmed；`MC_ESC_BEEP_EN/CH/HZ` | 依赖 `drv_act.c` 未提交改动先合并 | S–M |
 
 **C. 技术债 / 维护**
 
@@ -301,6 +302,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-10 | 归档 `mlogH_p006_outdoor_20261210.bin`：**P=0.06 室外稳定**（38 s、RMS 0.41、峰值 1.81、无自激、差动 121 µs）→ 室外边界解决；下一步加 D 恢复响应 |
 | 2026-12-10 | 归档 AG 基线 `mlogI/J`：P=0.06 + D=0.004/0.005，Position/Stabilize 均稳定；mlogJ 含 6 次油门阶跃（dh@+0.5s 0.05~0.93 m）→ 刷 P2b/AG 固件后同动作对照 |
 | 2026-12-10 | 归档 `mlogK/L/M`：K/L（Position/混飞）稳定；**M 为撞击/翻滚**（低油门快速下降后触地，t=1236.4 姿态翻转、电机 2000）→ 非振荡问题，需确认现场情况；三份仍是旧固件（无 P2b/AG 参数） |
+| 2026-12-10 | 开发计划新增 **P3-8 ESC 蜂鸣（DShot beep）通道**：aux 开关触发、仅 disarmed、`MC_ESC_BEEP_EN/CH/HZ`；依赖 `drv_act.c` 未提交改动先合并（报告 §6 P3-8） |
 
 ## 6. 关键决策
 

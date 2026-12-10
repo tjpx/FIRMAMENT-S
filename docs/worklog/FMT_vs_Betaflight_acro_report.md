@@ -469,6 +469,7 @@ I 项有抗饱和；D 作用在测量值（陀螺）上并配陷波/低通；调
 | P3-5 | **RC smoothing + expo / rates** | 打杆平滑、手感曲线 | `pilot_cmd.c`/FMS 侧 PT1/PT3；FMS Acro/Stabilize 加 expo/super rate（BF `rc.c:190-208`） | `MC_RC_SMOOTH_HZ`、`MC_RC_EXPO` | 阶跃响应平滑、D 冲击消失、手感可调 |
 | P3-6 | **推力线性化**（MOT_THST_EXPO 类） | 减小对象增益随油门变化，补 TPA | QuadX 混控输入前加曲线（`throttle^expo` 类映射） | `MC_THRST_EXPO`（0~1，0=关） | 各油门段环路增益更均匀，TPA 需求下降 |
 | P3-7 | **runaway / crash recovery** | 自动 disarm / 恢复 | 需 FMS 侧 disarm API（当前无）；BF `fc/core.c:1322-1358` 可参考 | `MC_RUNAWAY_EN`（默认 0） | 台架+仿真验证误触发率；真机首飞谨慎 |
+| P3-8 | **ESC 蜂鸣（DShot beep）通道** | 找机/落地提示：让 4 个电调同时发声 | `pilot_cmd.c` 的 aux 通道 → 新参数 → `drv_act.c` 的 DShot 命令路径（`ACT_CMD_DSHOT_SEND` + `DSHOT_CMD_BEEP1`） | `MC_ESC_BEEP_EN`（默认 0）、`MC_ESC_BEEP_CH`（aux 序号 0=关） | 台架去桨：拨开关 4 路同时响；armed 时不响 |
 
 **P3-7 runaway 保护（详细设计）**
 
@@ -493,6 +494,23 @@ FMT 映射方案：
 - 误触发点：acro 零油门翻滚（速率高、差动饱和）→ 必须靠去激活逻辑，或该保护**仅在 Stabilize 生效**；
 - FMS 可能因模式逻辑拒绝 disarm → 台架先验证 `gcs_cmd` 命令确实能停桨；
 - 验证顺序：台架（持机扭转，期望 75 ms 内停桨）→ 正常悬停/机动（期望不触发）→ 日志确认 disarm 原因与时机。
+
+**P3-8 ESC 蜂鸣（DShot beep）通道（详细设计）**
+
+- 现状：`src/module/actuator/actuator.h` 已有 `DSHOT_CMD_BEEP1..5`；`target/sieon/s1/drivers/drv_act.c`
+  已有 DShot 命令状态机（`dshot_cmds[]` + `ACT_CMD_DSHOT_SEND`）；`pilot_cmd.c` 有 4 路 aux
+  （`auxMapping[4]`、`Pilot_Cmd.aux_chan[4]`）。
+- 触发：遥控 aux 开关（默认关），**仅 disarmed（status != 3）时允许**；armed 时忽略，防止空中误触。
+- 参数：`MC_ESC_BEEP_EN`（0/1，默认 0）、`MC_ESC_BEEP_CH`（aux 序号 1~4，0=关）、
+  `MC_ESC_BEEP_HZ`（默认 1 Hz）。
+- 实现：
+  1. `pilot_cmd.c` 读取所选 aux 通道 → 置位一个 MCN 标志（或复用 `rc_channels` 总线）；
+  2. `drv_act.c` 在 DShot 输出路径检测"标志 + disarmed" → 以 `DSHOT_CMD_BEEP1` 向 4 路发命令帧，
+     按 `MC_ESC_BEEP_HZ` 重复；
+  3. 命令帧与油门帧互斥：发命令的周期输出命令值（0~47），不发油门。
+- 安全：仅 disarmed；30 s 自动停止；台架去桨验证；电调需支持 DShot 命令（BLHeli_32/Bluejay 等）。
+- 验证：拨开关 → 4 路同时响；armed → 不响；日志/计数器记录触发次数。
+- 依赖：当前 `drv_act.c` 有未提交改动（+8/−2，DShot telemetry），先提交/合并再开发。
 
 **依赖与顺序**：
 - P3-1 最先（没有日志就无法验证后面任何一项）；
