@@ -158,6 +158,46 @@ TPA、怠速/守卫、Acro 边界；**本轮不改参数、不改代码**，先�
 > 与 §2.4 的对应：A1~A3/A6 用 V1（地面）验证；A2/A3 用 V3（零油门降落）；A4 用 V2（高油门 TPA）；A5/A7 用 V4（Acro）验证。
 > 每次测试都留日志（mlog），飞完发我按编号分析。
 
+### 2.6 待办清单（TODO，2026-12-10 梳理）
+
+**A. 立即（飞行验证，不改代码）**
+
+| # | 项 | 完成标准 |
+|---|---|---|
+| V1 | 地面检查（怠速/守卫/停桨） | 零油门 1055、均值≈指令、disarm 1000 |
+| V2 | 高油门 TPA（1400~1500 保持 3~5 s） | 无 5~10 Hz / 高频振荡增长 |
+| V3 | 零油门降落（5~10 m 收油下降） | 下降平稳、无翻转、接地 disarm |
+| V5 | 油门阶跃（≥5 m，记录无 AG 基线） | 掉高/回弹可接受、无 windup 漂移 |
+| V4 | Acro 机动（先 Stabilize 解锁再切 Acro） | 无 5~7 Hz 持续增长、能收敛 |
+
+**B. 代码待办（按建议顺序；S/M/L = 预计工作量）**
+
+| 优先级 | 项 | 内容 | 依赖 / 风险 | 预计 |
+|---|---|---|---|---|
+| 1 | **P2b iterm relax / 抗饱和** | I 项按 setpoint 高通放松；饱和时停积分 | 需日志确认饱和场景 | S–M |
+| 2 | **P2c-2 动态滤波 / 陷波** | dterm 滤波参数化；sensor_hub 150~250 Hz 静态陷波；替换 30 Hz 双低通 | 需频谱数据 | M–L |
+| 3 | **P2d 延伸：总力矩钳位** | 对 `P+I+D+FF` 求和钳 ±AUTH（BF `pidSumLimit` 等价）→ 评估 D 单项限幅去留（P2d-14） | 与 P2b 相关；验证 airmode 平移不变 | S–M |
+| 4 | **P3-4 anti-gravity** | 油门导数 PT2 → I 加速（BF 0.34），yaw 不作用 | 需 V5 无 AG 基线数据 | M |
+| 5 | **P3-5 RC smoothing + expo/rates** | pilot_cmd/FMS 侧 PT1/PT3；FMS 加 expo/super rate | 手感需求，非安全项 | M |
+| 6 | **P3-6 推力线性化** | 混控输入前加 `MOT_THST_EXPO` 式曲线（`MC_THRST_EXPO`） | 与 TPA 互补；需台架标定 | M |
+| 7 | **P3-7 runaway / crash recovery** | 先"只检测不动作"（方案 C），再启 disarm | 需 FMS disarm API（gcs_cmd 1002）；误触发风险 | M–L |
+| 8 | **TPA 全模式** | 方案 A/B/C（报告 §6 P2c-10） | V1~V5 后决策 | S–M |
+| 9 | P3-1 日志总线（P1.5） | Control bus 100 Hz：rate_cmd/rate_est/torque/corr/scale | **用户暂缓**；后续复盘工具 | S |
+
+**C. 技术债 / 维护**
+
+- **手改生成代码同步回 Simulink 模型**（`G:\fmt\FMT-Model`）：airmode 混控、TPA、P2a D 结构——不做的话下次重新生成会被覆盖；
+- `param.xml` 清理：旧的 `MC_RATE_D_MIN/MAX`、`MC_RATE_I_MIN/MAX` 已移除，刷固件后 `param save` 重写；
+- 每项改动按 skill 流程：计划 → 实现（`PATCH` 注释）→ 构建 → 性质测试 → 台架/飞行 → 日志归档 + 文档；
+- 文档/测试随改动更新（`A1-A7_algorithms.md`、`logs/README.md`、`*_test.py`）。
+
+**D. 需要拍板的决策点**
+
+1. **P2b vs P2c-2 先做哪个**：看 V1~V5 日志——若 D 触顶/高频噪声大 → 先 P2c-2；若饱和后漂移/回弹 → 先 P2b；
+2. **TPA 全模式**：A（整体乘，削 I/FF）/ B（拆 P/D 用实际油门重算）/ C（维持现状）；
+3. **推力线性化**是否引入（与 TPA 互补）；
+4. **runaway 保护**是否启用 disarm（先跑只检测数据）。
+
 ## 3. 设计（已实现）
 
 ### 3.1 新参数（CONTROL 组）
