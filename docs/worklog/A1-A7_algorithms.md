@@ -1,5 +1,31 @@
 # A1~A9 算法详解（旧实现 → 新实现 → BF/PX4/AP 对照 → 前后数据）
 
+## 摘要（对外讲解版，2026-12-11）
+
+**一句话**：FMT 原来的四轴控制环在"低油门 / 高油门 / 打杆 / 饱和"四类工况下各有一个结构性缺陷；
+我们参照 BF/PX4/AP 的做法逐个修复，并用 20+ 份飞行日志验证。**调参不是重点，结构对齐才是。**
+
+| # | 问题（现象） | 修复（算法） | 关键证据 |
+|---|---|---|---|
+| A1 | 低油门冲天（固定 +0.2 集体平移、死区、scale≥0.5） | BF 式最小平移 + range 归一化 + `MC_AIRMODE` 门控 | mlog1_old/crash：20% 油门→40% 推力；修复后均值=指令 |
+| A2 | 停桨与油门混在一起、零油门可到 1000 | 停桨只由 disarm；armed 怠速地板 1055 µs | mlog4 89% 帧到 1000 → mlog5 0% |
+| A3 | 集体推力可高于油门指令 | 守卫：均值钳到指令，差动按 k 缩放 | mlog3 均值偏差 ±1 µs |
+| A4 | 高油门 7~8 Hz 振荡（环路增益随油门升高） | TPA：P/D 按油门线性衰减 | mlog6 高油门自激 → mlogE 1459 µs 无异常 |
+| A5 | 打杆撞 D / D 饱和 / 相位滞后发散 | D 改测量值导数 + 60 Hz 双 PT1 | mlog7 发散 → mlogB/C 稳定；dterm_test |
+| A6 | 4 个独立限幅旋钮，与增益无比例 | 单一 `MC_RATE_AUTH`（D=±AUTH、I=±0.4×AUTH） | limits_test；AUTH=0.5 复现旧值 |
+| A7 | 稳定性边界不明 | 实测：P=0.08 发散、0.07 室内稳、**室外 0.07 自激 → 0.06 稳** | mlogD / F / G / H |
+| A8 | I 项 windup / 打杆拖尾 | iterm relax + 饱和冻结（`MC_ITM_WINDUP_EN` 可关） | iterm_test；待飞行验证 |
+| A9 | 无 anti-gravity | 油门 PT1 5 Hz 高通放大 I（**仅 roll/pitch**） | mlogN 发现 yaw 左偏 → 已修；待复测 |
+
+**讲解要点**（别人问起时按这四句说）：
+1. 每个修复都对应"旧代码哪里错、新算法为什么对、BF/PX4/AP 怎么做、前后数据"（见各 A 节）；
+2. 核心设计原则：**限幅由输出尺度推导**（A6）、**D 只对测量值求导**（A5）、
+   **推力契约优先**（A1/A3）、**I 项必须有抗饱和**（A8）；
+3. 所有改动都是**参数化、可回滚**的（`param set` 即可），并有性质测试（附录 B）；
+4. 数据来源是原始飞行日志（附录 C/D），不是"感觉"。
+
+
+
 > 本文是 [README.md](README.md) §2.5 的展开版，所有行号基于当前分支
 > （`target/sieon/s1`，Controller.c 4879 行、control_interface.c 384 行）。
 > 配套报告：[FMT_vs_Betaflight_acro_report.md](FMT_vs_Betaflight_acro_report.md)。
@@ -55,8 +81,9 @@ FMS throttle_cmd ─────────────────────
 | A4 TPA 应用 | `Controller.c` | 1698-1750 |
 | A5 D 结构 | `Controller.c` | 1566-1602 |
 | A5 D 增益/限幅 | `Controller.c` | 1606-1648 |
-| A6 限幅 | `control_interface.c` | 301-315、327-328 |
-| 参数表 | `control_interface.c` | 34-85 |
+| A6 限幅 | `control_interface.c` | 310-324、337 |
+| A8/A9 I 项因子 | `Controller.c` | `bf_iterm_factor()` 41-95；调用 4655-4672 |
+| 参数表 | `control_interface.c` | 34-90 |
 
 ---
 
@@ -530,22 +557,29 @@ CONTROL_PARAM.MC_RATE_I_MAX = +MC_RATE_I_FRACTION * auth;
 
 ### A7.2 数据
 
-| 日志 | P | 结果 |
+| 日志 | 配置 | 结果 |
 |---|---|---|
-| `mlogB/C` | 0.07 | 稳定：安静段 RMS 0.09、机动 ≤0.78、峰值 ≤2.5 |
-| `mlogE` | 0.07 | 稳定：19 s、油门到 1459、RMS 0.09~1.39、峰值 ≤3.0、0% 到 2000 |
-| `mlogD` | **0.08** | 打杆（roll ±0.5~0.76、pitch +0.65）后 5~7 Hz，RMS 0.10→0.45→0.70→0.87→2.21→**3.86**（约 6 s） |
+| `mlogB/C` | P=0.07，室内 | 稳定：安静段 RMS 0.09、机动 ≤0.78、峰值 ≤2.5 |
+| `mlogE` | P=0.07，室内 | 稳定：19 s、油门到 1459、RMS 0.09~1.39、峰值 ≤3.0、0% 到 2000 |
+| `mlogD` | **P=0.08** | 打杆（roll ±0.5~0.76、pitch +0.65）后 5~7 Hz，RMS 0.10→0.45→0.70→0.87→2.21→**3.86**（约 6 s） |
+| `mlogF/G` | **P=0.07，室外** | 风激发 **5~8 Hz 自激**：回中段 RMS 1.54~1.75、峰值 7.67、差动 287~315 µs |
+| `mlogH` | **P=0.06，室外** | **稳定**：38 s、RMS 0.41、峰值 1.81、无自激、差动 121 µs |
+| `mlogK/L` | P=0.06，室外 Position/混飞 | 稳定：RMS ≤0.61、峰值 ≤1.9 |
+
+**结论：室外风扰动比室内更苛刻——P=0.07 在室内"稳"、室外会自激；P=0.06 才能覆盖室外。**
 
 ### A7.3 机理
 
-- P ↑ → 开环增益 ↑ → 相位裕度 ↓；在 5~7 Hz 附近（LP30 相位滞后 + 60 Hz D 滤波 + 混控/截断非线性）
+- P ↑ → 开环增益 ↑ → 相位裕度 ↓；在 5~8 Hz 附近（LP30 相位滞后 + 60 Hz D 滤波 + 混控/截断非线性）
   出现净正反馈 → 极限环或发散；
-- 频率随参数/振幅变化（10.4 → 8.7 → 7.4 → 5~7 Hz）说明是**非线性极限环**，不是固定共振；
+- 频率随参数/振幅变化（10.4 → 8.7 → 7.4 → 5~8 Hz）说明是**非线性极限环**，不是固定共振；
+- 室内没有持续扰动，边界内的模态不激发；室外风是**持续宽带激励**，把边界内的模态"点着"；
 - D 能抬边界，但振幅大时 D 撞 ±AUTH（A6），实际阻尼受限。
 
 ### A7.4 结论与后续
 
-- **冻结 P=0.07**；要更高响应：先加 D（0.004/0.005）或做 P2b（iterm relax）/P2c-2（滤波/陷波）；
+- **室外基线冻结在 P=0.06**（D=0.004/0.005）；室内可到 0.07，但统一用 0.06 更安全；
+- 要更高响应：先加 D（在 AUTH 内）或做 P2b（iterm relax）/P2c-2（滤波/陷波），而不是继续加 P；
 - 每次只改一项、留日志，用同样的 1 s 窗口统计对比。
 
 ---
@@ -599,7 +633,7 @@ I_in = Ki * LP30(e) * scale;
 - **为什么用 AUTH 作饱和阈值**：它暂时代理 BF 的 `pidSumLimit`（P2d 还没做总幅钳位）；
 - **为什么不改 I 限幅**：P2d 已把它收敛为 `±0.4×AUTH`，抗饱和是"停止累积"，两者互补。
 
-### A8.6 调参建议（2026-12-10 起）
+### A8.5 调参建议（2026-12-10 起）
 
 | 步骤 | 参数 | 目的 | 判断 |
 |---|---|---|---|
@@ -645,32 +679,68 @@ FMT 没有 AG：油门快速变化时 I 项按固定 Ki 慢慢补偿 → 推油�
 - **为什么 `(1−thr)` 权重**：高油门时推力余量大、掉高不明显，且 AG 放大会增加饱和风险；
 - **为什么默认关**：先采 V5 无 AG 基线，再开 AG 对照（控制变量）。
 
-## 附录 A：当前基线参数（2026-12-09）
+## 附录 A：当前基线参数（2026-12-11 室外）
 
 | 参数 | 值 | 说明 |
 |---|---|---|
-| `MC_ROLLRATE_P` / `MC_PITCHRATE_P` | 0.07 | 稳定边界内 |
+| `MC_ROLLRATE_P` / `MC_PITCHRATE_P` | **0.06** | 室外边界内（0.07 室外会自激，见 A7） |
 | `MC_ROLLRATE_I` / `MC_PITCHRATE_I` | 0.04 | |
-| `MC_ROLLRATE_D` / `MC_PITCHRATE_D` | 0.003 / 0.004 | 测量值导数（A5） |
+| `MC_ROLLRATE_D` / `MC_PITCHRATE_D` | **0.004 / 0.005** | 测量值导数（A5） |
 | `MC_RATE_AUTH` | 0.5 | D ±0.5、I ±0.2（A6） |
 | `MC_AIRMODE` | 1 | 最小平移（A1） |
 | `MC_MOTOR_IDLE` | 1055 | 怠速地板（A2） |
 | `MC_TPA_RATE` / `MC_TPA_BREAKPOINT` | 0.8 / 1280 | 高油门衰减（A4） |
-| `MC_ITM_RELAX` | 0（建议 0.5） | iterm relax（A8） |
-| `MC_AG_GAIN` | 0（建议 0.5） | anti-gravity（A9） |
+| `MC_ITM_WINDUP_EN` | 1 | 饱和冻结 I（A8，可设 0 做旧对照） |
+| `MC_ITM_RELAX` | 0（建议 0.5 起试） | iterm relax（A8） |
+| `MC_AG_GAIN` | 0（建议 0.5 起试） | anti-gravity（A9，仅 roll/pitch） |
 | `MC_SAFE_COL_LIMIT_EN` | 1 | 推力 ≤ 指令（A3） |
 
-## 附录 B：测试脚本
+## 附录 B：测试脚本（全部可 `python` 直接跑）
 
 | 脚本 | 覆盖 |
 |---|---|
 | `mixer_test.py` | A1：BF 式混控数学 |
 | `guard_test.py` | A3：守卫均值/缩放 |
 | `tpa_test.py` | A4：TPA 因子 |
-| `dterm_test.py` | A5：D 结构（阶跃不撞 D、符号） |
+| `dterm_test.py` | A5：D 结构（阶跃不撞 D、符号、相关性） |
 | `limits_test.py` | A6：AUTH → D/I 限幅 |
+| `iterm_test.py` | A8/A9：relax 斜率、饱和冻结、AG 增益、**yaw 排除** |
 
 ## 附录 C：数据来源
 
 所有数字来自 `logs/` 下的原始 mlog（sha256 见 [logs/README.md](logs/README.md)），
-用 `tools/dump_mlog.py` 解析、`tools/mlog_generic.py` / `osc_analyze.py` 统计。
+用 `tools/dump_mlog.py` 解析（需 `PYTHONPATH=utils/python_mlog_parser`）、
+`tools/mlog_generic.py` / `osc_analyze.py` 统计。中间 CSV 放在 `analysis/`（已 gitignore）。
+
+关键日志：`mlog1_old/crash`（旧混控）、`mlog4/5`（怠速地板）、`mlog6/7`（TPA/D 结构）、
+`mlogB/C/E`（P2a 室内）、`mlogD`（P=0.08 发散）、`mlogF/G`（室外 P=0.07 自激）、
+`mlogH`（室外 P=0.06 稳定）、`mlogI/J`（AG 基线）、`mlogK/L`（Position/混飞）、
+`mlogM`（操作失误撞击）、`mlogN`（AG yaw 左偏）。
+
+## 附录 D：问题 → 证据对照（讲解时按这个指）
+
+| 问题 | 证明"旧的有问题"的日志 | 证明"修好了"的日志/测试 |
+|---|---|---|
+| A1 低油门冲天 | `mlog1_old_20261109`、`mlog1_crash_20261208` | `mlog5`、`mlog9/A`（均值=指令） |
+| A2 停桨/怠速 | `mlog4`（89% 帧到 1000） | `mlog5`（0% 到 1000）、`mlogC/E`（disarm→1000） |
+| A3 集体守卫 | `mlog1_old`（20%→40%） | `mlog3`（±1 µs）、`guard_test.py` |
+| A4 TPA | `mlog6`（高油门 7~8 Hz 自激） | `mlogE`（1459 µs 无异常）、`tpa_test.py` |
+| A5 D 结构 | `mlog10`（D 饱和 7×）、`mlog7`（打杆后发散） | `mlogB/C`（稳定）、`dterm_test.py` |
+| A6 限幅 | `mlog10/4`（调限幅两轮仍振荡） | `limits_test.py`、AUTH=0.5 复现旧值 |
+| A7 边界 | `mlogD`（P=0.08 发散）、`mlogF/G`（P=0.07 室外自激） | `mlogH`（P=0.06 室外稳定） |
+| A8 I 抗饱和 | （旧日志无 I 记录，未证明） | `iterm_test.py`；待飞行 |
+| A9 AG | `mlogN`（AG=0.5 yaw 左偏 −0.37） | `iterm_test.py`（yaw 排除）；待复测 |
+
+## 附录 E：常见提问速答
+
+- **"为什么限幅不用调？"** A6：限幅由输出尺度推导（单一 `MC_RATE_AUTH`），不是独立旋钮；
+  BF/PX4 也一样（`pidSumLimit` / `MC_RR_INT_LIM`）。
+- **"为什么 D 用测量值而不是误差？"** A5：误差含 250 Hz 指令台阶，会"打杆撞 D"（derivative kick）；
+  用测量值只对飞机真实加减速刹车。
+- **"为什么室外 P 要降到 0.06？"** A7：室外风是持续激励；0.07 在室内稳、室外自激（数据见 A7.2）。
+- **"AG 为什么只作用 roll/pitch？"** A9：初版三轴都作用，实测抽油门 yaw 左偏 −0.37 rad/s（基线 −0.09~−0.11），
+  已修；BF 的 anti-gravity 也只作用 roll/pitch。
+- **"和 Betaflight 一样吗？"** A1~A6 对齐 BF/PX4 的做法；A8/A9 是简化版（BF 的 iterm relax 有三种类型、
+  AG 用 PT2），我们按 FMT 的 500 Hz 环做了等价实现。
+- **"怎么证明有效？"** 附录 D 的日志对照 + 附录 B 的 6 个性质测试；每个修复都有"前/后"数据。
+
