@@ -269,7 +269,9 @@ motor_i  = clamp(throttle + d_i*norm, 0, 1)
 ### 3.3 固件守卫（control_interface.c）
 
 ```
-仅在 ctrl_mode <= 3 且 status == 3 时：
+仅在 ctrl_mode ∈ {1(Manual), 3(Stabilize)} 且 status == 3 时生效：
+Acro（ctrl_mode=2）放开给 airmode（2026-12-12）——守卫会抵消 airmode 的
+集体平移，导致低油门权限不足（洗桨恢复/零油门翻滚变差）。
 
 if MC_SAFE_COL_LIMIT_EN:
     mean(motor) > throttle_cmd 时，差动按 k 缩放，均值精确钳到指令
@@ -336,6 +338,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-12 | 归档 `mlogX_acro_oldfw`（老固件 Acro 参考）：小杆量（≤0.63）稳定，无 5~8/13~14 Hz、无饱和；未覆盖满杆 180°/s 与零油门 airmode；单采样 gx 3.5 尖峰判断为拨动/碰撞 |
 | 2026-12-12 | 归档 `mlogY/Z/AA`（Acro 4.5/2.5 新固件）：全杆滚转 270~345°/s 可跟（phi 过 360°），但 **pitch 满杆过冲 2×（500°/s vs 指令 258°/s）**；Y/Z 各一次撞击、AA 为 Stabilize 翻滚坠机 → 下一飞提高高度、柔和进入，先检查桨/电机 |
 | 2026-12-12 | 用户确认 `mlogY/Z/AA` 均为**操作坠机**（非固件）；Acro 滚转跟踪正常。**洗桨明显**（低油门快速下降 8 Hz）：对策=下降率≤3 m/s + 带油门下降；参数可试 D 加大 + AUTH 0.6；可选把守卫限定在 Stabilize/Altitude（Acro 放开） |
+| 2026-12-12 | **守卫在 Acro 放开**（`ctrl_mode==2` 直接返回）：Acro 交给 airmode，恢复低油门权限（洗桨恢复、零油门翻滚）；Manual/Stabilize 仍保留守卫；`guard_test.py` 加 Acro 跳过用例；构建 909,684 B |
 | 2026-12-10 | 开发计划新增 **P3-8 ESC 蜂鸣（DShot beep）通道**：aux 开关触发、仅 disarmed、`MC_ESC_BEEP_EN/CH/HZ`；依赖 `drv_act.c` 未提交改动先合并（报告 §6 P3-8） |
 | 2026-12-10 | **修复 AG yaw 误作用**：mlogN 实测 AG=0.5 抽油门时 yaw −0.37 rad/s（基线 −0.09~−0.11，表现为左摇头）；AG 改为只作用 roll/pitch（`axis != 2`），`iterm_test.py` 覆盖；固件 909,252 B |
 

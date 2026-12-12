@@ -1,10 +1,11 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """独立复现 manual_throttle_guard 的数学，验证其性质。"""
 
 PWM_MIN, PWM_MAX, STOP_THR = 1000.0, 2000.0, 1005.0
 
 def guard(motors, thr_cmd, ctrl_mode=3, status=3):
-    if ctrl_mode > 3 or status != 3:
+    # Acro (2) is left to airmode; only Stabilize (3) and Manual (1) are guarded.
+    if ctrl_mode == 2 or ctrl_mode > 3 or status != 3:
         return list(motors), 'skip'
     thr = min(max(float(thr_cmd), PWM_MIN), PWM_MAX)
     if thr <= STOP_THR:
@@ -49,6 +50,10 @@ assert out == [1100, 1150, 1120, 1180]
 # 4. 非手动模式 -> 跳过
 out, mean = run('altctl mode (skip)', [1500, 1500, 1500, 1500], 0, mode=4)
 assert out == [1500] * 4
+
+# 4b. Acro -> 交给 airmode（跳过守卫）
+out, mean = run('acro (skip, airmode)', [1700, 1055, 1700, 1055], 1200, mode=2)
+assert out == [1700, 1055, 1700, 1055]
 
 # 5. 未解锁 -> 跳过
 out, mean = run('standby (skip)', [1150] * 4, 0, status=2)

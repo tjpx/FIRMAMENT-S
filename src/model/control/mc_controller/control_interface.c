@@ -213,8 +213,13 @@ static void manual_throttle_guard(void)
     int i;
 
     /* Only manual attitude modes while armed & running; altitude/position
-     * control owns its throttle through the vertical velocity loop. */
-    if (Controller_U.FMS_Out.ctrl_mode > 3 || Controller_U.FMS_Out.status != 3) {
+     * control owns its throttle through the vertical velocity loop.
+     * PATCH (hand-edit): Acro (ctrl_mode 2) is left to airmode - the guard
+     * would cancel airmode's collective shift and starve low-throttle
+     * authority (prop-wash recovery, zero-throttle flips). */
+    if (Controller_U.FMS_Out.ctrl_mode > 3 ||
+        Controller_U.FMS_Out.ctrl_mode == 2 ||
+        Controller_U.FMS_Out.status != 3) {
         return;
     }
 
