@@ -30,6 +30,10 @@
 | `mlogL_mixed_20261210.bin` | `444de7a2…` | 1,574,816 B | 2026-12-10 | 同上；Stabilize/Position 混飞 | 62 s，油门 0~1403 | **稳定**：RMS ≤0.61、峰值 ≤1.9；Position↔Stabilize 切换正常 |
 | `mlogM_impact_20261210.bin` | `d16abf20…` | 510,136 B | 2026-12-10 | 同上；Stabilize | 20 s，油门 0~1345 | **撞击/翻滚**：低油门下降（vd +6.9 m/s）至 t=1236.4 突然姿态翻转（phi 102°、gyr_y −24.8），随后电机到 2000；t=1237.22 模式切到 Position（thr 0）→ 自动模式下守卫不生效，日志结束。**用户确认：操作失误导致，非固件/控制问题** |
 | `mlogN_ag05_yawkick_20261210.bin` | `c491e6cd…` | 1,436,145 B | 2026-12-10 | **AG=0.5**（新固件）：P=0.06、D=0.004/0.005、relax=0、windup=1 | 56.5 s，油门 0~1653，Stabilize/Altitude/Position | **AG 引起抽油门左偏**：t=97.10 推油 1335→1653 后 gz **−0.37 rad/s**（基线 AG=0 仅 −0.09~−0.11）；t=122.1 撞树枝（gx +25、gy −34），随后油门 0、电机 1600~1700（自动模式守卫不生效） |
+| `mlogO_indoor_ag04_20261212.bin` | `b00c7688…` | 674,361 B | 2026-12-12 | AG=0.4、relax=0、HOVER_THRO=0.25、yaw 修复固件；室内 | 26 s，油门 1083~1486，Stabilize | **yaw 修复验证**：抽油门 yaw 峰值 0.04~0.14（基线 0.09~0.11，不再左偏）；dh 正负混合（室内空间/气流，不能评估 AG） |
+| `mlogP_outdoor_ag04_20261212.bin` | `045ac5b3…` | 679,385 B | 2026-12-12 | 同上（AG=0.4、relax=0）；室外 | 26 s，油门 1127~1663 | 抽油门正常、yaw ≤0.14；**末端低油门快速下降（vd +6 m/s）出现 8 Hz 振荡（gx pk 2.83）→ 洗桨**，电机最高仅 1447（非动力不足），下降减慢后自行收敛 |
+| `mlogQ_relax_yaw_20261212.bin` | `aa6ed721…` | 1,281,393 B | 2026-12-12 | **relax=0.5、AG=0**；P=0.06、D=0.004/0.005、yaw P/I/D/FF=0.3/0.3/0.002/0.05 | 50.4 s，含 yaw 阶跃 ±0.3~0.5 | **yaw 偏慢**：稳态 1.4~1.5 rad/s（≈90°/s 上限）、上升时间 0.32~0.39 s、无过冲；**relax 对 roll/pitch 无明显副作用**（回中均值 0.01~0.08） |
+| `mlogR_tpa_20261212.bin` | `e2d9a7e9…` | 1,029,265 B | 2026-12-12 | relax=0.5、AG=0；TPA 0.8@1280 | 40.3 s，油门 1068~1645，**39% 时间 >1280** | **TPA 正常**：1350~1450 回中段 RMS ≤0.55、峰值 ≤1.7，无高油门振荡；0% 到 2000（最高 1667）；唯一大 RMS（1.69）在低油门 1079 µs 的洗桨瞬态 |
 | `mlog1_old_20261109.bin` | `14a3b5fd…` | 191,870 B | 2026-11-09 | P=0.10/I=0.15/D=0.002，无守卫旧固件 | 7.3 s 空中飞行 | 首次事故：corr=+0.2 顶格、20% 油门被抬到 40%、收杆到底仍有 ~21% 推力、翻滚后 disarm |
 
 > 注：`mlog10` / `mlog4` 这两份日志来自 **5cad532f 之前的固件**（参数表里还有 `MC_SAFE_MOTOR_STOP_EN`，
@@ -59,6 +63,9 @@
 | mlogK/L | 0.06 | 0.004/0.005 | ±0.5 | **稳定**（Position/混飞，RMS ≤0.61） | 位置环正常；仍旧固件 |
 | mlogM | 0.06 | 0.004/0.005 | ±0.5 | **撞击**（t=1236.4 姿态翻转、gyr −24.8、电机 2000） | 低油门快速下降后触地/撞击；非振荡问题 |
 | mlogN | 0.06 | 0.004/0.005 | ±0.5（AG=0.5） | **抽油门 yaw 左偏 −0.37 rad/s**（基线 −0.09~−0.11） | AG 误作用于 yaw 轴 → 已修（AG 仅 roll/pitch） |
+| mlogO/P | 0.06 | 0.004/0.005 | ±0.5（AG=0.4） | **yaw 修复生效**（pk ≤0.14）；末端洗桨 8 Hz | 室内 dh 不可用；室外低油门下降 → 洗桨（电机仅 1447） |
+| mlogQ | 0.06 | 0.004/0.005 | ±0.5（relax=0.5） | 无 5~8 Hz；yaw 上升 0.32~0.39 s | relax 对 roll/pitch 无明显副作用；yaw 偏慢 |
+| mlogR | 0.06 | 0.004/0.005 | ±0.5（TPA 0.8@1280） | 高油门（39% >1280）无振荡 | TPA 正常；0% 到 2000 |
 
 结论：降 P 与放宽 D 限幅都在缩小振幅，但极限环没有消失；频率随参数变化说明是**非线性极限环**
 （D 饱和 / 电机底部截断），不是固定机械共振。下一步需要解决两个非线性源：
@@ -102,4 +109,17 @@ mlogC_p2a_20261209.bin     71561f1d2f319f407ce91c207c98fae1e38189d3592b9c71fddb0
 mlogD_p008_20261209.bin   02194ddd22517491b8f09bf3f58fd9905ffcaa90323122391023415208573519
 mlogE_stable_p007_20261209.bin 68fa1c0354756ad2b3dc6d19684d73813b8cd586a4f49045fd262b5331cbd5ea
 mlog1_old_20261109.bin    14a3b5fdc62ae9efb61a7100b16649b717163247c81692c3456d41094b887a9c
+mlogF_outdoor_20261210.bin e6cb8306f14e0421a749907b15695f2715178fd9fe8d028c3208d81d2bdad4e8
+mlogG_outdoor_20261210.bin 5f8bdb8f682ab0c74a173023484e4f38ebb8351f6fa401954544b4d01498cacb
+mlogH_p006_outdoor_20261210.bin 6cb2d616237f0b4cb09d072ac2b78baf7cad0841831baf61b984244a79495bc5
+mlogI_posmode_20261210.bin 8550edab8a161be54ba3550434b1fcce687a97d47c76b3813414b86d534499c9
+mlogJ_agbase_20261210.bin a3c005d8806afd18c8d6fdc1abf36e0c3613adbde65840bcfce5488cf1e64106
+mlogK_posmode_20261210.bin ee88a09c628fc19854c9a5b13709705288b102329ade7d4aa47002506d0355c4
+mlogL_mixed_20261210.bin 444de7a2268c71a8b71e3c8ec33ae1951e9d1227c6fcbecfdd5fd9dee181b846
+mlogM_impact_20261210.bin d16abf201697d941f513ef947e455ac5addaba1e06d402236448a98a02f1d78e
+mlogN_ag05_yawkick_20261210.bin c491e6cdcf73aec487d1f9f616c58e524c48b68b3de15d8f07442e8103429c06
+mlogO_indoor_ag04_20261212.bin b00c768887fe7514414b87c51393dcbf205846551900b97c83fd0d5dd1152975
+mlogP_outdoor_ag04_20261212.bin 045ac5b3d77164766c38aaa9af929865d59c1b186a712bf86e2fa5188f7e3702
+mlogQ_relax_yaw_20261212.bin aa6ed721846d53ac02102d106549ed60cf6a2c7acc0f32a6c011c8d692aec5f0
+mlogR_tpa_20261212.bin e2d9a7e94c1127b28481e295cd51793e99bb2a9a373034c35a2dbdbdde98ebca
 ```
