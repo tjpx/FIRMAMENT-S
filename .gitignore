@@ -32,6 +32,7 @@ cconfig.h
 analysis/
 .vs/
 sysconfig.toml
+.dsh/
 
 src/lib/dronecan/dsdlc_generated/*
 **/cubemx/**
