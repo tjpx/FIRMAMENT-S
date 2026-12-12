@@ -228,6 +228,14 @@ I 项本身未进日志；`mlogE/mlogC` 回中段平均角速率仅 ~0.01 rad/s�
 - 参数按名字管理，运行时 `param set` / `param load` 即时生效，`param save` 固化；
 - 固件中已确认参数名可见（strings 检查）。
 
+**FMS 组 `MC_LAND_LOCK_THRO`（默认 1300）的两个用途**（`FMS.c`）：
+1. **on_ground 检测的电机均值阈值**：`mean(4 电机) < MC_LAND_LOCK_THRO / cosφcosθ`
+   （与 |vn|/|ve|≤0.5、az≈−9.8 一起判定；on_ground 后 Mission/Land 会自动 disarm）；
+2. **RC 丢失 ≥1 s 时的手动模式油门指令**（`Pilot_Cmd` 无更新 → `Compare`：
+   `FMS.c:4290/11837`）——相当于失效保护油门。
+本机悬停 ≈1250 µs，建议 **1100~1150**：地面怠速 ~1055 能判"在地面"，悬停/倾斜时不会误判；
+**不能"disable"**（无开关），设 1000/2000 会分别破坏"落地检测/失效保护"。
+
 ### 3.2 混控算法（Controller.c QuadX 块，BF legacy airmode）
 
 ```
