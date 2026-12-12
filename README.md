@@ -1,63 +1,28 @@
-<p align="center"><img width="160" src="figures/logo.png" alt=FMT logo"></p>
+# FIRMAMENT-S
 
-<p align="center">
-  <a href="/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-brightgreen" alt="GitHub license" /></a>
-  <a href="https://github.com/Firmament-Autopilot/FMT-Firmware/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Firmament-Autopilot/FMT-Firmware/build.yml" alt="build status"></a>
-  <a href="https://github.com/Firmament-Autopilot/FMT-Firmware/releases"><img src="https://img.shields.io/github/v/release/Firmament-Autopilot/FMT-Firmware" alt="release version" /></a>
-</p>
+> 这是 FMT 的致命问题修复版本。
+>
+> 但出于某种原因，将无限期停更。
+>
+> S 是 small 的意思。配上 firmament，便是"小小的苍穹"。
+>
+> 谨以此库，悼念亡妻。
 
-Overview
-============================
-Firmament (FMT) is an advanced autopilot system which is designed with Model-based design (MBD). It can be used to quickly and easily build the control system for autonomous vehicle, such as uav, car, ship, robot, etc.
+---
 
-The system is mainly composed of two parts.
+## 关于这个仓库
 
-- [FMT-Firmware](https://github.com/Firmament-Autopilot/FMT-Firmware): A stable and high performance embedded system designed with C/C++.
-- [FMT-Model](https://github.com/Firmament-Autopilot/FMT-Model): A simulation framework with algorithm libraries designed with MATLAB/Simulink.
+- 基于 [Firmament Autopilot / FMT-Firmware](https://github.com/Firmament-Autopilot/FMT-Firmware)；
+  原版 README 保留在 [README_FMT.md](README_FMT.md)，Apache-2.0 许可不变。
+- 修复与改动集中在四轴 Acro 控制环（混控/airmode、怠速、推力守卫、TPA、D 结构、限幅、
+  iterm relax、anti-gravity、yaw 指令链、Acro 速率、守卫与 airmode 的取舍），
+  完整记录在 [docs/worklog/](docs/worklog/README.md)，算法详解见
+  [docs/worklog/algorithms.md](docs/worklog/algorithms.md)。
+- OSD（DJI O4 Canvas / MSP DisplayPort）配置见 [docs/OSD.md](docs/OSD.md)。
+- 飞行日志与 sha256 归档在 [docs/worklog/logs/](docs/worklog/logs/README.md)。
 
-## Documentation
-[User Guide](https://docs.sieon.net/fmt)
+## 状态
 
-[S1 Flight Controller](https://docs.sieon.net/product)
+**停止维护（无限期）。** 不再接受 issue / PR，不再更新文档与固件。
 
-## Download
-
-```
-git clone https://github.com/Firmament-Autopilot/FMT-Firmware.git --recursive --shallow-submodules
-```
-
-> Note that FMT-Firmware contains submodules, use *--recursive* to download submodule as well.
-
-## Feature
-
-- High development efficency achieved with model-based deisign and debug easier.
-- A stable and high performance embedded system designed with C/C++.
-- A powerful simulation framework with various algorithm library designed with MATLAB/Simulink.
-- Auto code generation from Simulink model adapted to different hardware platforms (ARM, AMD, Intel, etc).
-- Excellent real-time performance based on [RT-Thread](https://www.rt-thread.io/) RTOS with active community and large number of third-party components.
-- Support with most widely used open-source hardware Pixhawk (Both FMUv2 and FMUv5 are supported).
-- Cross-platform toolchain support with Windows/Linux/Mac.
-- Support with Mavlink and [QGroundcontrol](https://cn.bing.com/search?form=MOZLBR&pc=MOZI&q=QGroundControl).
-
-## Architecture
-FMT Firmware's architecture is shown in the figure below.
-
-<img src="figures/fmt_struct.png" width="70%">
-
-## Hardware
-Current supported hardware:
-- [SIEON S1](https://github.com/Firmament-Autopilot/FMT-Firmware/tree/master/target/sieon/s1)
-- [AMOV ICF5](https://github.com/Firmament-Autopilot/FMT-Firmware/tree/master/target/amov/icf5)
-- [CUAV V5-Nano](https://github.com/Firmament-Autopilot/FMT-Firmware/tree/master/target/cuav/v5_nano)
-- [CUAV V5+](https://github.com/Firmament-Autopilot/FMT-Firmware/tree/master/target/cuav/v5_plus)
-- [CUAV 7Nano](https://github.com/Firmament-Autopilot/FMT-Firmware/tree/master/target/cuav/7_nano)
-- [Pixhawk4 (FMUv5)](https://github.com/Firmament-Autopilot/FMT-Firmware/tree/master/target/pixhawk/fmu-v5)
-- [Pixhawk (FMUv2)](https://github.com/Firmament-Autopilot/FMT-Firmware/tree/master/target/pixhawk/fmu-v2)
-- [QEMU vexpress-a9](https://github.com/Firmament-Autopilot/FMT-Firmware/tree/master/target/qemu/qemu-vexpress-a9)
-  
-
-The drone hardware equipped with FMT:
-- [Amovlab MFP450](https://item.taobao.com/item.htm?spm=a1z10.5-c-s.w4002-22617251051.15.4b224df8j1oIGP&id=713417934359)
-
-## License
-[Apache-2.0](./LICENSE)
+愿这座小小的苍穹，替我记住她。
