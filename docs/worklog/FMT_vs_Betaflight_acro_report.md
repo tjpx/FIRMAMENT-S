@@ -470,6 +470,19 @@ I 项有抗饱和；D 作用在测量值（陀螺）上并配陷波/低通；调
 | P3-6 | **推力线性化**（MOT_THST_EXPO 类） | 减小对象增益随油门变化，补 TPA | QuadX 混控输入前加曲线（`throttle^expo` 类映射） | `MC_THRST_EXPO`（0~1，0=关） | 各油门段环路增益更均匀，TPA 需求下降 |
 | P3-7 | **runaway / crash recovery** | 自动 disarm / 恢复 | 需 FMS 侧 disarm API（当前无）；BF `fc/core.c:1322-1358` 可参考 | `MC_RUNAWAY_EN`（默认 0） | 台架+仿真验证误触发率；真机首飞谨慎 |
 | P3-8 | **ESC 蜂鸣（DShot beep）通道** | 找机/落地提示：让 4 个电调同时发声 | `pilot_cmd.c` 的 aux 通道 → 新参数 → `drv_act.c` 的 DShot 命令路径（`ACT_CMD_DSHOT_SEND` + `DSHOT_CMD_BEEP1`） | `MC_ESC_BEEP_EN`（默认 0）、`MC_ESC_BEEP_CH`（aux 序号 0=关） | 台架去桨：拨开关 4 路同时响；armed 时不响 |
+| P3-10 | **Acro 速率参数** ✅ 已实现（2026-12-12） | Acro 满杆速率可调（默认 180°/s roll/pitch、90°/s yaw），不再硬编码 π、π/2；不影响高级模式 | `FMS.c` Acro 分支（`p_cmd/q_cmd/r_cmd`）改用 `FMS_PARAM.MC_ACRO_RATE_PQ/R`；`fms_interface.c` 加参数 | `MC_ACRO_RATE_PQ`（3.14）、`MC_ACRO_RATE_R`（1.57） | 满杆实测 ≈ 设定速率；无 13~14 Hz 自激 |
+
+**P3-10 Acro 速率参数（已实现，2026-12-12）**
+
+- 背景：Acro 分支原硬编码 `p_cmd = π·stick`、`q_cmd = −π·stick`、`r_cmd = π/2·stick`
+  → roll/pitch 满杆 180°/s、yaw 90°/s，翻跟头/横滚明显不够；
+- 实现：`FMS.c` 的 Acro 分支改用 `FMS_PARAM.MC_ACRO_RATE_PQ` / `MC_ACRO_RATE_R`，
+  带 `PATCH (hand-edit)` 注释；FMS 组新增两个 float 参数；
+- 作用域：**只在该 `case 0: /* Acro */` 分支使用**；Stabilize/Altitude/Position 走姿态环 +
+  `MC_RATE_XY_LIM` / `MC_YAWRATE_LIM`，完全不受影响；
+- 建议：先用默认 3.14/1.57 验证满杆速率与自激，再按需提到 6.0/3.0；
+  配合 `MC_YAWRATE_P=0.55`（0.7 会 13~14 Hz 自激）；
+- 同步：手改的 `FMS.c` 需回写 Simulink 模型，否则下次生成会覆盖。
 
 **P3-7 runaway 保护（详细设计）**
 

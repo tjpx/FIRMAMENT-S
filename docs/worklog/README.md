@@ -101,17 +101,21 @@ FMT 的"D 限幅 ±0.2↔±0.5"实验只是在移动极限环工作点，根因�
 | 1 混控重构 | BF 式 airmode（最小集体平移 + 差动归一化）；电机怠速 | ✅ | `5cad532f` |
 | 2 TPA | 高油门 P/D 衰减（`MC_TPA_*`）；**当前仅手动模式生效** | ✅（全模式待议） | `734cad63`；自动模式 TPA 推迟到 V1~V5 验证后（见报告 §6 P2c-10） |
 | 3 D 结构（P2a） | D = 测量值导数 + 60 Hz 双 PT1 | ✅ 飞行验证稳定 | `b6ecce97` / mlogB、C |
-| 4 调参（P1） | P 0.07→0.08→0.09 逐步加；D/TPA 微调；高油门与零油门降落验证 | 🟡 进行中 | 当前 P=0.07/I=0.04/D=0.003(roll)/0.004(pitch) |
+| 4 调参（P1） | P 冻结 0.06（室外边界）；D 0.004/0.005；TPA 0.8@1280；`MC_HOVER_THRO=0.25` | ✅ 基线冻结 | mlogH/K/L/R；P=0.07 室外自激（mlogF/G） |
 | 5 抗饱和/滤波 | P2b iterm relax ✅（默认关）；P2c-2 动态滤波/陷波 | 🟡 部分完成 | `MC_ITM_RELAX` + 饱和冻结；滤波待做 |
 | 6 限幅重定 | P2d：单一权限参数自动推导 D/I 限幅；**D 单项限幅去留待议**（FMT 独有，等总幅钳位后评估） | ✅（延伸待议） | `MC_RATE_AUTH`（D=±AUTH、I=±0.4×AUTH），`limits_test.py`；报告 §6 P2d-14 |
 | 7 长期可选 | 日志总线 P1.5、**anti-gravity ✅（默认关）**、RC smoothing/rates、推力线性化、runaway/crash recovery、**ESC 蜂鸣（DShot beep）** | 🟡 部分完成 | AG：`MC_AG_GAIN`（0~1，默认 0）；ESC 蜂鸣见报告 §6 P3-8；其余见 P3 |
+| 8 Acro 支持 | **Acro 速率参数化**（`MC_ACRO_RATE_PQ/R`，替代硬编码 π、π/2）；只影响 Acro 分支 | ✅ 已实现（待飞测） | `fms_interface.c` + `FMS.c` PATCH；构建 909,684 B |
 
-**当前基线参数**：`P=0.07`、`I=0.04`、`D=0.003(roll)/0.004(pitch)`、`MC_RATE_AUTH=0.5`
+**当前基线参数**：`P=0.06`、`I=0.04`、`D=0.004(roll)/0.005(pitch)`、`MC_RATE_AUTH=0.5`
 （D 限幅 ±0.5、I 限幅 ±0.2 自动推导）、
 `MC_AIRMODE=1`、`MC_MOTOR_IDLE=1055`、`MC_TPA_RATE=0.8`、`MC_TPA_BREAKPOINT=1280`、
-`MC_SAFE_COL_LIMIT_EN=1`。
+`MC_HOVER_THRO=0.25`、`MC_SAFE_COL_LIMIT_EN=1`；
+`MC_ITM_WINDUP_EN=1`、`MC_ITM_RELAX=0.5`（在测）、`MC_AG_GAIN=0.4`（在测）；
+yaw：`MC_YAWRATE_P=0.55`（0.7 会 13~14 Hz 自激）、`MC_YAW_P=4.0`、`MC_YAWRATE_LIM=2.0`；
+Acro：`MC_ACRO_RATE_PQ=3.14`（180°/s）、`MC_ACRO_RATE_R=1.57`（90°/s）。
 
-**下一动作**：P 0.07→0.08 已确认发散（mlogD），基线冻结在 P=0.07；转入飞行验证（见 §2.4）。
+**下一动作**：yaw P=0.55 已验证无自激；Acro 测试用新参数（需要更高转速时调 `MC_ACRO_RATE_PQ/R`），按 V4 小杆量起步。
 
 ### 2.4 飞行验证清单（2026-12-09 起，进行中）
 
@@ -194,6 +198,7 @@ I 项本身未进日志；`mlogE/mlogC` 回中段平均角速率仅 ~0.01 rad/s�
 | 8 | **TPA 全模式** | 方案 A/B/C（报告 §6 P2c-10） | V1~V5 后决策 | S–M |
 | 9 | P3-1 日志总线（P1.5） | Control bus 100 Hz：rate_cmd/rate_est/torque/corr/scale | **用户暂缓**；后续复盘工具 | S |
 | 10 | **P3-8 ESC 蜂鸣通道（DShot beep）** | aux 开关触发 4 路电调发声；仅 disarmed；`MC_ESC_BEEP_EN/CH/HZ` | 依赖 `drv_act.c` 未提交改动先合并 | S–M |
+| 11 | ~~**P3-10 Acro 速率参数**~~ ✅ 已实现 | `MC_ACRO_RATE_PQ`（180°/s）、`MC_ACRO_RATE_R`（90°/s），只改 Acro 分支；高级模式不受影响 | 需真机飞测：满杆速率、无自激 | S |
 
 **C. 技术债 / 维护**
 
@@ -235,6 +240,17 @@ I 项本身未进日志；`mlogE/mlogC` 回中段平均角速率仅 ~0.01 rad/s�
    `FMS.c:4290/11837`）——相当于失效保护油门。
 本机悬停 ≈1250 µs，建议 **1100~1150**：地面怠速 ~1055 能判"在地面"，悬停/倾斜时不会误判；
 **不能"disable"**（无开关），设 1000/2000 会分别破坏"落地检测/失效保护"。
+
+**FMS 组速率参数（2026-12-12）**：
+
+| 参数 | 类型 | 默认 | 含义 |
+|---|---|---|---|
+| `MC_YAWRATE_LIM` | float | π/2 | Stabilize/Altitude/Position 的 yaw 最大速率（rad/s）；Acro 不用它 |
+| `MC_YAW_P` | float | 2.5 | 航向环 P（`psi_rate_cmd = MC_YAW_P × heading_error`）；yaw 迟滞的主要旋钮 |
+| `MC_ACRO_RATE_PQ` | float | 3.14 | **Acro** roll/pitch 满杆速率（rad/s；180°/s） |
+| `MC_ACRO_RATE_R` | float | 1.57 | **Acro** yaw 满杆速率（rad/s；90°/s） |
+
+`MC_ACRO_RATE_*` 只在 Acro 分支使用，不影响高级模式；要翻跟头可提到 6.0/3.0。
 
 ### 3.2 混控算法（Controller.c QuadX 块，BF legacy airmode）
 
@@ -316,6 +332,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-12 | **yaw 迟滞根因定位**：不是速率环/FF，而是 `psi_rate_cmd = MC_YAW_P × heading_error`（`FMS.c:1417/6385`）；MC_YAW_P=2.5 时误差需 0.8 rad 才饱和，指令在打杆后 ~0.2 s 才爬升 → 改 **`MC_YAW_P` 3.5~4.5**（不改 FF） |
 | 2026-12-12 | 归档 `mlogU_yaw_mp_20261212.bin`：`MC_YAW_P=4.0` 后 `psi_rate_cmd` 峰值 0.84~1.99（原 0.4~0.9），指令路径修复；但 rise63 仍 ~0.3 s → 剩余瓶颈在 yaw 速率环/机体权限，下一步 yaw P 0.45→0.7 |
 | 2026-12-12 | 归档 `mlogV/W_yaw_p07`：yaw P 0.45→0.7 后出现 **13~14 Hz yaw 自激**（回中 gz RMS 0.45~0.47、峰值 2.68）→ yaw 速率环 P 过高；建议回 0.55（或 0.45），D 先不动 |
+| 2026-12-12 | **新增 P3-10 Acro 速率参数**：`MC_ACRO_RATE_PQ/R`（默认 180°/90°/s）替代硬编码 π、π/2，只影响 Acro 分支；构建 909,684 B；yaw P=0.55 已验证无 13~14 Hz 自激 |
 | 2026-12-10 | 开发计划新增 **P3-8 ESC 蜂鸣（DShot beep）通道**：aux 开关触发、仅 disarmed、`MC_ESC_BEEP_EN/CH/HZ`；依赖 `drv_act.c` 未提交改动先合并（报告 §6 P3-8） |
 | 2026-12-10 | **修复 AG yaw 误作用**：mlogN 实测 AG=0.5 抽油门时 yaw −0.37 rad/s（基线 −0.09~−0.11，表现为左摇头）；AG 改为只作用 roll/pitch（`axis != 2`），`iterm_test.py` 覆盖；固件 909,252 B |
 

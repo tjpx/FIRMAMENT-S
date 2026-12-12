@@ -533,6 +533,8 @@ typedef struct {
   uint8_T MC_LOST_RETURN_EN;
   uint16_T MC_LAND_LOCK_THRO;
   real32_T MC_STICK_SENS;
+  real32_T MC_ACRO_RATE_PQ;
+  real32_T MC_ACRO_RATE_R;
 } struct_VObA8ypT3yo2zSwMqlxWZC;
 
 #endif

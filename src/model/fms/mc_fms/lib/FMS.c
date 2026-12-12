@@ -155,7 +155,9 @@ struct_VObA8ypT3yo2zSwMqlxWZC FMS_PARAM = {
   120U,
   1U,
   1300U,
-  0.5F
+  0.5F,
+  3.14159274F,
+  1.57079637F
 } ;                                    /* Variable: FMS_PARAM
                                         * Referenced by:
                                         *   '<Root>/ACCEPT_R'
@@ -11410,9 +11412,16 @@ void FMS_step(void)
         FMS_Y.FMS_Out.ctrl_mode = FMS_ConstB.DataTypeConversion2_b;
 
         /* Outputs for Atomic SubSystem: '<S5>/FMS_Input' */
-        FMS_Y.FMS_Out.p_cmd = 3.14159274F * FMS_U.Pilot_Cmd.stick_roll;
-        FMS_Y.FMS_Out.q_cmd = -3.14159274F * FMS_U.Pilot_Cmd.stick_pitch;
-        FMS_Y.FMS_Out.r_cmd = 1.57079637F * FMS_U.Pilot_Cmd.stick_yaw;
+        /* PATCH (hand-edit): Acro rate limits parameterised (were hardcoded
+         * pi for roll/pitch and pi/2 for yaw). Only this branch uses them,
+         * so Stabilize/Altitude/Position/Mission are unaffected.
+         * Sync back to the Simulink FMS model. */
+        FMS_Y.FMS_Out.p_cmd = FMS_PARAM.MC_ACRO_RATE_PQ *
+          FMS_U.Pilot_Cmd.stick_roll;
+        FMS_Y.FMS_Out.q_cmd = -FMS_PARAM.MC_ACRO_RATE_PQ *
+          FMS_U.Pilot_Cmd.stick_pitch;
+        FMS_Y.FMS_Out.r_cmd = FMS_PARAM.MC_ACRO_RATE_R *
+          FMS_U.Pilot_Cmd.stick_yaw;
 
         /* Saturate: '<S47>/Saturation' incorporates:
          *  Constant: '<S47>/Constant4'
