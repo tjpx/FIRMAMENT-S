@@ -315,6 +315,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-12 | 归档 `mlogT_yaw_p045_20261212.bin`：yaw P 0.3→0.45 后 rise63 仍 0.28~0.44 s（中位 0.33，与 0.35 持平）→ P 单独加大无效；yaw 时电机差动仅 ~150~170 µs、0% 触底 → 下一步加 **FF 0.10~0.15** |
 | 2026-12-12 | **yaw 迟滞根因定位**：不是速率环/FF，而是 `psi_rate_cmd = MC_YAW_P × heading_error`（`FMS.c:1417/6385`）；MC_YAW_P=2.5 时误差需 0.8 rad 才饱和，指令在打杆后 ~0.2 s 才爬升 → 改 **`MC_YAW_P` 3.5~4.5**（不改 FF） |
 | 2026-12-12 | 归档 `mlogU_yaw_mp_20261212.bin`：`MC_YAW_P=4.0` 后 `psi_rate_cmd` 峰值 0.84~1.99（原 0.4~0.9），指令路径修复；但 rise63 仍 ~0.3 s → 剩余瓶颈在 yaw 速率环/机体权限，下一步 yaw P 0.45→0.7 |
+| 2026-12-12 | 归档 `mlogV/W_yaw_p07`：yaw P 0.45→0.7 后出现 **13~14 Hz yaw 自激**（回中 gz RMS 0.45~0.47、峰值 2.68）→ yaw 速率环 P 过高；建议回 0.55（或 0.45），D 先不动 |
 | 2026-12-10 | 开发计划新增 **P3-8 ESC 蜂鸣（DShot beep）通道**：aux 开关触发、仅 disarmed、`MC_ESC_BEEP_EN/CH/HZ`；依赖 `drv_act.c` 未提交改动先合并（报告 §6 P3-8） |
 | 2026-12-10 | **修复 AG yaw 误作用**：mlogN 实测 AG=0.5 抽油门时 yaw −0.37 rad/s（基线 −0.09~−0.11，表现为左摇头）；AG 改为只作用 roll/pitch（`axis != 2`），`iterm_test.py` 覆盖；固件 909,252 B |
 
