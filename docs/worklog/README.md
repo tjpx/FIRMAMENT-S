@@ -9,7 +9,7 @@
 |---|---|---|
 | `README.md`（本文件） | 工作记录：状态总表、参数表、设计、验证、决策、变更日志 | 每次改代码 / 每次飞行后 |
 | `FMT_vs_Betaflight_acro_report.md` | 对比分析、设计原则（§4.1）、修复计划（§6） | 计划或结构变更后（如 P2a 落地） |
-| `A1-A7_algorithms.md` | **已解决问题算法详解（A1~A9）**：旧/新实现逐行注释、BF/PX4/AP 对照、前后数据、反证 | 算法改动后或需要复盘时 |
+| `algorithms.md` | **算法详解（A1~A12）**：旧/新实现逐行注释、BF/PX4/AP 对照、前后数据、反证、近期日志对比 | 算法改动后或需要复盘时 |
 | `logs/README.md` | 日志归档：sha256、参数、飞行概况、关键发现 | 每次收到新日志 |
 | `logs/*.bin` | 原始日志（git 管理，`git add -f`） | 每次收到新日志 |
 | `tools/` | 日志分析脚本（`dump_mlog.py`、`mlog_generic.py`、`osc_analyze.py`） | 新增分析需求时 |
@@ -205,7 +205,7 @@ I 项本身未进日志；`mlogE/mlogC` 回中段平均角速率仅 ~0.01 rad/s�
 - **手改生成代码同步回 Simulink 模型**（`G:\fmt\FMT-Model`）：airmode 混控、TPA、P2a D 结构——不做的话下次重新生成会被覆盖；
 - `param.xml` 清理：旧的 `MC_RATE_D_MIN/MAX`、`MC_RATE_I_MIN/MAX` 已移除，刷固件后 `param save` 重写；
 - 每项改动按 skill 流程：计划 → 实现（`PATCH` 注释）→ 构建 → 性质测试 → 台架/飞行 → 日志归档 + 文档；
-- 文档/测试随改动更新（`A1-A7_algorithms.md`、`logs/README.md`、`*_test.py`）。
+- 文档/测试随改动更新（`algorithms.md`、`logs/README.md`、`*_test.py`）。
 
 **D. 需要拍板的决策点**
 

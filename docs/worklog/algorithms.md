@@ -1,6 +1,6 @@
-# A1~A9 算法详解（旧实现 → 新实现 → BF/PX4/AP 对照 → 前后数据）
+# FMT acro 算法详解（旧实现 → 新实现 → BF/PX4/AP 对照 → 前后数据）
 
-## 摘要（对外讲解版，2026-12-11）
+## 摘要（对外讲解版，2026-12-12）
 
 **一句话**：FMT 原来的四轴控制环在"低油门 / 高油门 / 打杆 / 饱和"四类工况下各有一个结构性缺陷；
 我们参照 BF/PX4/AP 的做法逐个修复，并用 20+ 份飞行日志验证。**调参不是重点，结构对齐才是。**
@@ -14,20 +14,23 @@
 | A5 | 打杆撞 D / D 饱和 / 相位滞后发散 | D 改测量值导数 + 60 Hz 双 PT1 | mlog7 发散 → mlogB/C 稳定；dterm_test |
 | A6 | 4 个独立限幅旋钮，与增益无比例 | 单一 `MC_RATE_AUTH`（D=±AUTH、I=±0.4×AUTH） | limits_test；AUTH=0.5 复现旧值 |
 | A7 | 稳定性边界不明 | 实测：P=0.08 发散、0.07 室内稳、**室外 0.07 自激 → 0.06 稳** | mlogD / F / G / H |
-| A8 | I 项 windup / 打杆拖尾 | iterm relax + 饱和冻结（`MC_ITM_WINDUP_EN` 可关） | iterm_test；待飞行验证 |
-| A9 | 无 anti-gravity | 油门 PT1 5 Hz 高通放大 I（**仅 roll/pitch**） | mlogN 发现 yaw 左偏 → 已修；待复测 |
+| A8 | I 项 windup / 打杆拖尾 | iterm relax + 饱和冻结（`MC_ITM_WINDUP_EN` 可关） | iterm_test；**relax=0.5 实测无漂移**（mlogQ） |
+| A9 | 无 anti-gravity | 油门 PT1 5 Hz 高通放大 I（**仅 roll/pitch**） | mlogN 发现 yaw 左偏 → 已修；AG=0.4 实测正常（mlogO/P） |
+| A10 | yaw 迟滞（先误判为速率环） | 指令链 `MC_YAW_P × heading_error`；MC_YAW_P 2.5→4.0；yaw P≤0.55 | mlogS/T/U（cmd 峰值 0.4→1.99）；mlogV/W（0.7 自激） |
+| A11 | Acro 满杆只有 180°/90°/s，且不可调 | `MC_ACRO_RATE_PQ/R` 参数，只影响 Acro 分支 | mlogY 全杆滚转 270~345°/s；mlogZ pitch 入口过冲 2× |
+| A12 | 守卫抵消 airmode，低油门权限不足 | Acro（ctrl_mode=2）不守卫，交给 airmode | guard_test.py Acro 用例；k 公式见 A12 |
 
 **讲解要点**（别人问起时按这四句说）：
 1. 每个修复都对应"旧代码哪里错、新算法为什么对、BF/PX4/AP 怎么做、前后数据"（见各 A 节）；
 2. 核心设计原则：**限幅由输出尺度推导**（A6）、**D 只对测量值求导**（A5）、
-   **推力契约优先**（A1/A3）、**I 项必须有抗饱和**（A8）；
+   **推力契约优先**（A1/A3）、**I 项必须有抗饱和**（A8）、**Acro 权限优先、Stabilize 推力优先**（A12）；
 3. 所有改动都是**参数化、可回滚**的（`param set` 即可），并有性质测试（附录 B）；
-4. 数据来源是原始飞行日志（附录 C/D），不是"感觉"。
+4. 数据来源是原始飞行日志（附录 C/D/F），不是"感觉"。
 
 
 
 > 本文是 [README.md](README.md) §2.5 的展开版，所有行号基于当前分支
-> （`target/sieon/s1`，Controller.c 4879 行、control_interface.c 384 行）。
+> （`target/sieon/s1`，Controller.c 4950 行、control_interface.c 398 行）。
 > 配套报告：[FMT_vs_Betaflight_acro_report.md](FMT_vs_Betaflight_acro_report.md)。
 
 ## 0. 阅读约定
@@ -700,7 +703,153 @@ FMT 没有 AG：油门快速变化时 I 项按固定 Ki 慢慢补偿 → 推油�
 - **为什么 `(1−thr)` 权重**：高油门时推力余量大、掉高不明显，且 AG 放大会增加饱和风险；
 - **为什么默认关**：先采 V5 无 AG 基线，再开 AG 对照（控制变量）。
 
-## 附录 A：当前基线参数（2026-12-11 室外）
+## A10 航向指令链与 yaw 迟滞（2026-12-12）
+
+### A10.1 问题与证据
+
+现象：yaw 打杆"迟滞"，松杆后机头才慢慢转到位。
+
+排查顺序与证据：
+1. 先怀疑速率环：`MC_YAWRATE_P` 0.3→0.45（mlogT）后 rise63 仍 0.28~0.44 s，**几乎没变**；
+2. 看指令本身：mlogT 打杆瞬间 `psi_rate_cmd` 仍是 0.06~0.09，**~0.2 s 后才爬升** 0.28→0.64→0.91；
+3. 代码：`psi_rate_cmd = MC_YAW_P × heading_error`（`FMS.c:1417/6385`），
+   再饱和到 `MC_YAWRATE_LIM`（2.0）。MC_YAW_P=2.5 时，误差要到 **0.8 rad（≈46°）** 才能到 2.0 rad/s。
+
+### A10.2 算法
+
+```
+Stabilize: 摇杆积分出目标航向 → heading_error = target - current
+           psi_rate_cmd = clamp(MC_YAW_P * heading_error, ±MC_YAWRATE_LIM)
+Acro:      r_cmd = MC_ACRO_RATE_R * stick_yaw          （见 A11，无航向环）
+```
+
+所以 yaw 的"快慢"分两层：**指令链（MC_YAW_P）** 和 **速率环（P/D）**；先把指令链修快，再谈速率环。
+
+### A10.3 BF / PX4 / AP 对照
+
+| 飞控 | 机制 |
+|---|---|
+| **BF** | Acro 的 yaw 是纯速率指令；角度模式另有航向环 |
+| **PX4** | `MC_YAW_P`（默认 2.8）：航向误差 → 偏航速率 |
+| **APM** | `ATC_ANG_YAW_P`（默认 4.5）：角度环 → 角速率 |
+
+FMT 的 2.5 偏低，且航向环增益直接决定"打杆后多久开始转"。
+
+### A10.4 数据
+
+| 日志 | 配置 | 结果 |
+|---|---|---|
+| mlogS | MC_YAW_P=2.5，yaw P=0.45 | rise63 0.25~0.46 s；cmd 峰值 0.4~0.9 |
+| mlogT | yaw P=0.45（只改 P） | rise63 0.28~0.44 s → **P 单独加大无效** |
+| mlogU | **MC_YAW_P=4.0** | **cmd 峰值 0.84~1.99**（指令链修好）；rise63 仍 ~0.3 s → 剩余在速率环/机体 |
+| mlogV/W | **yaw P=0.7** | **13~14 Hz yaw 自激**（回中 gz RMS 0.45、峰值 2.68）→ P 上限 0.55 |
+
+### A10.5 结论
+
+- 先调 `MC_YAW_P`（2.5→4.0，参考 AP 4.5 / PX4 2.8），指令链立竿见影；
+- yaw 速率环 P 不超过 **0.55**（0.7 自激）；剩余 ~0.3 s 是机体 yaw 权限的物理限制；
+- 自稳/Altitude/Position 的 yaw 上限是 `MC_YAWRATE_LIM`；Acro 用 `MC_ACRO_RATE_R`，互不影响。
+
+## A11 Acro 速率参数（P3-10，2026-12-12）
+
+### A11.1 问题
+
+Acro 分支生成代码里硬编码：
+
+```c
+p_cmd = π * stick_roll;        // 180°/s 封顶
+q_cmd = -π * stick_pitch;
+r_cmd = π/2 * stick_yaw;       // 90°/s
+```
+
+翻跟头/横滚通常需要 400~700°/s，180°/s 只能"缓慢滚"，而且**没有参数可调**。
+
+### A11.2 实现
+
+- `FMS_types.h`：`FMS_PARAM` 增加 `MC_ACRO_RATE_PQ`、`MC_ACRO_RATE_R`；
+- `FMS.c` Acro 分支改用这两个参数（带 `PATCH (hand-edit)` 注释）；
+- `fms_interface.c`：FMS 组新增 float 参数（默认 3.14 / 1.57）并链接。
+
+**作用域**：只在 `case 0: /* Acro */` 分支使用。Stabilize/Altitude/Position 走姿态环 +
+`MC_RATE_XY_LIM` / `MC_YAWRATE_LIM`，**完全不受影响**。
+
+### A11.3 BF / PX4 / AP 对照
+
+| 飞控 | 默认最大 yaw 速率 |
+|---|---|
+| BF | 200~600°/s（rates 配置） |
+| PX4 | `MC_YAWRATE_MAX` ≈ 200°/s |
+| APM | `ACRO_Y_RATE` ≈ 202.5°/s |
+| FMT 旧 | 90°/s（yaw）/ 180°/s（roll/pitch） |
+
+### A11.4 数据
+
+| 日志 | 配置 | 结果 |
+|---|---|---|
+| mlogX | 老固件（硬编码 π） | 小杆量（≤0.63）稳定，无振荡；未覆盖满杆 |
+| mlogY | **ACRO_RATE_PQ=4.5**（258°/s） | 全杆滚转 phi 连续过 360°，实测 **270~345°/s** → 跟踪正常 |
+| mlogZ | 4.5 | 满杆 pitch 入口 **过冲 2×**（500°/s vs 258°/s）；零油门段维持 ~4.5 |
+| mlogY/Z/AA | 4.5 | 三份均为**操作坠机**（用户确认），非控制发散 |
+
+### A11.5 建议
+
+- 默认 3.14/1.57（与旧行为一致）；
+- 要翻跟头：`MC_ACRO_RATE_PQ` 3.14 → 4.5 → 6.0，每次飞一次看跟踪与入口过冲；
+- pitch 入口过冲明显时，**柔和推杆**或略降 PQ，不要靠加 D 硬压（D 会放大噪声）；
+- 手改的 `FMS.c` 需回写 Simulink 模型。
+
+## A12 守卫与 airmode：Acro 放开（2026-12-12）
+
+### A12.1 问题
+
+守卫（`manual_throttle_guard`）把 airmode 抬起的集体推力按回去：均值钳到油门指令，差动按 k 缩放：
+
+```
+k = min(1, (2000 − thr)/up, (thr − 1000)/dn)
+```
+
+| 油门 thr | k | 差动保留 |
+|---|---|---|
+| 1500 | 1.0 | 100% |
+| 1200 | 0.667 | 67% |
+| 1055 | 0.22 | 22% |
+| 1000 | **0** | **0%**（四电机被钳平） |
+
+低油门/零油门权限被压 → **洗桨恢复、零油门翻滚变差**。
+
+### A12.2 实现
+
+`control_interface.c` 的 `manual_throttle_guard()` 开头：
+
+```c
+/* PATCH (hand-edit): Acro (ctrl_mode 2) is left to airmode */
+if (ctrl_mode > 3 || ctrl_mode == 2 || status != 3) return;
+```
+
+| 模式 | 守卫 |
+|---|---|
+| Acro（2） | 不生效，airmode 全权 |
+| Manual（1）/ Stabilize（3） | 保留 |
+| Altitude/Position | 本来就不生效 |
+
+### A12.3 BF / PX4 / AP 对照
+
+| 飞控 | 机制 |
+|---|---|
+| **BF** | airmode 无"推力守卫"；低油门时集体平移保权限（会轻微爬升） |
+| **PX4/APM** | 用推力模型/悬停油门前馈，不存在"守卫把 airmode 抵消"的问题 |
+
+### A12.4 行为与证据
+
+- `guard_test.py` 新增 Acro 用例（`mode=2` 时原样返回）；
+- Acro 零油门：差动完整保留（怠速只抬最低那路），**姿态保得住**，代价是打杆时轻微爬升；
+- Stabilize/Manual：行为不变（防止"没加油却爬升"）。
+
+### A12.5 结论
+
+**Acro 权限优先，Stabilize 推力优先**——这是两个模式不同目的的合理取舍，不是 bug。
+
+## 附录 A：当前基线参数（2026-12-12）
 
 | 参数 | 值 | 说明 |
 |---|---|---|
@@ -712,20 +861,28 @@ FMT 没有 AG：油门快速变化时 I 项按固定 Ki 慢慢补偿 → 推油�
 | `MC_MOTOR_IDLE` | 1055 | 怠速地板（A2） |
 | `MC_TPA_RATE` / `MC_TPA_BREAKPOINT` | 0.8 / 1280 | 高油门衰减（A4） |
 | `MC_ITM_WINDUP_EN` | 1 | 饱和冻结 I（A8，可设 0 做旧对照） |
-| `MC_ITM_RELAX` | 0（建议 0.5 起试） | iterm relax（A8） |
-| `MC_AG_GAIN` | 0（建议 0.5 起试） | anti-gravity（A9，仅 roll/pitch） |
-| `MC_SAFE_COL_LIMIT_EN` | 1 | 推力 ≤ 指令（A3） |
+| `MC_ITM_RELAX` | 0.5（实测无漂移） | iterm relax（A8，mlogQ） |
+| `MC_AG_GAIN` | 0.4（实测正常） | anti-gravity（A9，仅 roll/pitch） |
+| `MC_SAFE_COL_LIMIT_EN` | 1 | 推力 ≤ 指令（A3，Acro 不生效，见 A12） |
+| `MC_HOVER_THRO` | 0.25 | 垂直环悬停前馈（实测悬停 1250 µs） |
+| `MC_YAWRATE_P` | **0.55**（上限；0.7 会 13~14 Hz） | yaw 速率环（A10） |
+| `MC_YAW_P` | **4.0** | 航向环（A10）；2.5→4.0 修指令迟滞 |
+| `MC_YAWRATE_LIM` | 2.0 | Stabilize/Altitude/Position 的 yaw 上限 |
+| `MC_ACRO_RATE_PQ` / `MC_ACRO_RATE_R` | 4.5 / 2.5（飞测中；默认 3.14/1.57） | Acro 速率（A11） |
 
 ## 附录 B：测试脚本（全部可 `python` 直接跑）
 
 | 脚本 | 覆盖 |
 |---|---|
 | `mixer_test.py` | A1：BF 式混控数学 |
-| `guard_test.py` | A3：守卫均值/缩放 |
+| `guard_test.py` | A3/A12：守卫均值/缩放；**Acro（mode=2）跳过守卫** |
 | `tpa_test.py` | A4：TPA 因子 |
 | `dterm_test.py` | A5：D 结构（阶跃不撞 D、符号、相关性） |
 | `limits_test.py` | A6：AUTH → D/I 限幅 |
 | `iterm_test.py` | A8/A9：relax 斜率、饱和冻结、AG 增益、**yaw 排除** |
+
+> A10（yaw 指令链）、A11（Acro 速率）、A12（守卫/airmode）没有独立单测，
+> 靠飞行日志（mlogS~AA）与代码审查验证。
 
 ## 附录 C：数据来源
 
@@ -736,7 +893,9 @@ FMT 没有 AG：油门快速变化时 I 项按固定 Ki 慢慢补偿 → 推油�
 关键日志：`mlog1_old/crash`（旧混控）、`mlog4/5`（怠速地板）、`mlog6/7`（TPA/D 结构）、
 `mlogB/C/E`（P2a 室内）、`mlogD`（P=0.08 发散）、`mlogF/G`（室外 P=0.07 自激）、
 `mlogH`（室外 P=0.06 稳定）、`mlogI/J`（AG 基线）、`mlogK/L`（Position/混飞）、
-`mlogM`（操作失误撞击）、`mlogN`（AG yaw 左偏）。
+`mlogM`（操作失误撞击）、`mlogN`（AG yaw 左偏）、`mlogO~R`（AG 0.4 / relax / TPA）、
+`mlogS~U`（yaw 指令链）、`mlogV/W`（yaw P=0.7 自激）、`mlogX~AA`（Acro 4.5）。
+近期对比见附录 F。
 
 ## 附录 D：问题 → 证据对照（讲解时按这个指）
 
@@ -749,8 +908,11 @@ FMT 没有 AG：油门快速变化时 I 项按固定 Ki 慢慢补偿 → 推油�
 | A5 D 结构 | `mlog10`（D 饱和 7×）、`mlog7`（打杆后发散） | `mlogB/C`（稳定）、`dterm_test.py` |
 | A6 限幅 | `mlog10/4`（调限幅两轮仍振荡） | `limits_test.py`、AUTH=0.5 复现旧值 |
 | A7 边界 | `mlogD`（P=0.08 发散）、`mlogF/G`（P=0.07 室外自激） | `mlogH`（P=0.06 室外稳定） |
-| A8 I 抗饱和 | （旧日志无 I 记录，未证明） | `iterm_test.py`；待飞行 |
-| A9 AG | `mlogN`（AG=0.5 yaw 左偏 −0.37） | `iterm_test.py`（yaw 排除）；待复测 |
+| A8 I 抗饱和 | （旧日志无 I 记录，未证明） | `iterm_test.py`；mlogQ（relax=0.5 无漂移） |
+| A9 AG | `mlogN`（AG=0.5 yaw 左偏 −0.37） | `iterm_test.py`（yaw 排除）；mlogO/P（AG=0.4 正常） |
+| A10 yaw 迟滞 | mlogS/T（cmd 0.2 s 后才爬升） | mlogU（cmd 峰值 0.4→1.99）；mlogV/W（P=0.7 自激→上限 0.55） |
+| A11 Acro 速率 | mlogX（老固件小杆量，未覆盖满杆） | mlogY（4.5=258°/s，实测 270~345°/s） |
+| A12 守卫/airmode | Stabilize 零油门 k=0（姿态全失） | `guard_test.py` Acro 用例；Acro 零油门保留差动 |
 
 ## 附录 E：常见提问速答
 
@@ -764,4 +926,28 @@ FMT 没有 AG：油门快速变化时 I 项按固定 Ki 慢慢补偿 → 推油�
 - **"和 Betaflight 一样吗？"** A1~A6 对齐 BF/PX4 的做法；A8/A9 是简化版（BF 的 iterm relax 有三种类型、
   AG 用 PT2），我们按 FMT 的 500 Hz 环做了等价实现。
 - **"怎么证明有效？"** 附录 D 的日志对照 + 附录 B 的 6 个性质测试；每个修复都有"前/后"数据。
+- **"yaw 怎么才能快？"** A10：先 `MC_YAW_P`（2.5→4.0），再 `MC_YAWRATE_LIM`；速率环 P≤0.55，0.7 会 13~14 Hz。
+- **"Acro 为什么只有 180°/s？"** A11：旧代码硬编码 π/π2；新固件用 `MC_ACRO_RATE_PQ/R`，可到 6.0/3.0。
+- **"Acro 零油门为什么能保姿态，Stabilize 不行？"** A12：守卫在 Stabilize 把 airmode 的集体平移按回去
+  （零油门 k=0，差动消失）；Acro 放开守卫，交给 airmode。
+
+## 附录 F：近期日志对比（2026-12-10 → 12-12）
+
+| 日志 | 配置 | 结论 |
+|---|---|---|
+| mlogF/G | P=0.07 室外 | 风激发 5~8 Hz 自激 → 室外不能用 0.07 |
+| mlogH | P=0.06 室外 | 稳定（RMS 0.41、峰值 1.81）→ 基线冻结 0.06 |
+| mlogI/J | P=0.06 + D 0.004/0.005，AG 基线 | 稳定；6 次油门阶跃（dh 0.05~0.93 m） |
+| mlogK/L | Position/混飞 | 稳定；自动模式可用 |
+| mlogM | 低油门快速下降 | 操作失误撞击（用户确认） |
+| mlogN | AG=0.5 | 抽油门 yaw 左偏 −0.37 rad/s → 修 AG 只作用 roll/pitch |
+| mlogO/P | AG=0.4 室内/室外 | yaw 修复验证（≤0.14）；末端 6 m/s 下降 **8 Hz 洗桨**（电机仅 1447） |
+| mlogQ | relax=0.5 + yaw | relax 无副作用；yaw rise 0.32~0.39 s |
+| mlogR | TPA 0.8@1280 | 39% 时间 >1280，高油门无振荡；0% 到 2000 |
+| mlogS/T | yaw limit 2.0 / P=0.45 | 限速和 P 都不是瓶颈；指令链 0.2 s 后才爬升 |
+| mlogU | MC_YAW_P=4.0 | cmd 峰值 0.84~1.99（修好指令链）；rise 仍 ~0.3 s |
+| mlogV/W | yaw P=0.7 | 13~14 Hz yaw 自激 → 上限 0.55 |
+| mlogX | 老固件 Acro | 小杆量稳定；未覆盖满杆 |
+| mlogY/Z/AA | Acro 4.5/2.5 | 滚转 270~345°/s 可跟；pitch 入口过冲 2×；三份均操作坠机 |
+
 

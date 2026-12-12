@@ -13,7 +13,7 @@ description: 'Use when changing the FMT acro control loop in G:\fmt\FMT-Firmware
 |---|---|
 | `docs/worklog/README.md` | 工作记录：状态总表、参数表、设计、验证、决定、变更日志 |
 | `docs/worklog/FMT_vs_Betaflight_acro_report.md` | 对比分析 + 设计原则（§4.1）+ 修复计划（§6） |
-| `docs/worklog/A1-A7_algorithms.md` | 已解决问题算法详解（A1~A9，含 BF/PX4/AP 对照与前后数据） |
+| `docs/worklog/algorithms.md` | 算法详解（A1~A12，含 BF/PX4/AP 对照、前后数据、日志对比） |
 | `docs/worklog/logs/` | 原始飞行日志 + `README.md`（sha256/参数/飞行概况/发现） |
 | `docs/worklog/tools/` | 日志脚本：`dump_mlog.py`、`mlog_generic.py`、`osc_analyze.py` |
 | `docs/worklog/*_test.py` | 性质测试：`mixer_test.py`、`guard_test.py`、`tpa_test.py` |
@@ -97,7 +97,7 @@ description: 'Use when changing the FMT acro control loop in G:\fmt\FMT-Firmware
 - [ ] 参数化 + `PATCH (hand-edit)` 注释
 - [ ] 构建通过（exit 0，无 warning）
 - [ ] 全部 `*_test.py` 通过 + 新增测试
-- [ ] 文档：状态表、参数表、报告 §6、`A1-A7_algorithms.md`（若算法变化）
+- [ ] 文档：状态表、参数表、报告 §6、`algorithms.md`（若算法变化）
 - [ ] 提交（`control:` 前缀，正文含动机/测试/默认值）
 
 ### 6.3 每次计划变化
