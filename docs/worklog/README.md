@@ -311,6 +311,7 @@ if MC_SAFE_COL_LIMIT_EN:
 | 2026-12-10 | 归档 AG 基线 `mlogI/J`：P=0.06 + D=0.004/0.005，Position/Stabilize 均稳定；mlogJ 含 6 次油门阶跃（dh@+0.5s 0.05~0.93 m）→ 刷 P2b/AG 固件后同动作对照 |
 | 2026-12-10 | 归档 `mlogK/L/M`：K/L（Position/混飞）稳定；**M 为撞击/翻滚**（低油门快速下降后触地，t=1236.4 姿态翻转、电机 2000）→ 非振荡问题，用户确认操作失误；三份仍是旧固件（无 P2b/AG 参数） |
 | 2026-12-12 | 归档 `mlogO~R`（室内 AG=0.4 / 室外 AG=0.4 / relax=0.5+yaw / TPA）：yaw 修复验证通过（pk ≤0.14）；relax 0.5 无明显副作用；yaw 偏慢（rise 0.32~0.39 s、稳态 ~90°/s 上限）；TPA 高油门段无振荡；低油门快速下降有洗桨 8 Hz |
+| 2026-12-12 | 归档 `mlogS_yaw_20261212.bin`：`MC_YAWRATE_LIM=2.0` 后 yaw rise63 仍 0.25~0.46 s（与 1.57 时 0.32~0.39 基本一致）→ 瓶颈是 yaw P/FF/外环，不是限速；下一步试 P 0.45 + FF 0.10 |
 | 2026-12-10 | 开发计划新增 **P3-8 ESC 蜂鸣（DShot beep）通道**：aux 开关触发、仅 disarmed、`MC_ESC_BEEP_EN/CH/HZ`；依赖 `drv_act.c` 未提交改动先合并（报告 §6 P3-8） |
 | 2026-12-10 | **修复 AG yaw 误作用**：mlogN 实测 AG=0.5 抽油门时 yaw −0.37 rad/s（基线 −0.09~−0.11，表现为左摇头）；AG 改为只作用 roll/pitch（`axis != 2`），`iterm_test.py` 覆盖；固件 909,252 B |
 
